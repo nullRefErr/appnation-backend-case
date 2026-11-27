@@ -1,6 +1,7 @@
 import { Module, OnApplicationShutdown } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { Queue } from 'bullmq';
+import Redis from 'ioredis';
 import { Pool } from 'pg';
 import { IdempotencyRepository } from '../repositories/idempotency.repository';
 import { JobExportRepository } from '../repositories/job-export.repository';
@@ -13,7 +14,9 @@ import { JobService } from '../services/job.service';
 import { createPgPool } from '../shared/pg';
 import { createPrisma } from '../shared/prisma';
 import { createQueue } from '../shared/queue';
+import { createCacheRedis } from '../shared/redis';
 import { CreditsController } from './credits.controller';
+import { HealthController } from './health.controller';
 import { JobsController } from './jobs.controller';
 
 export interface AppOptions {
@@ -24,7 +27,7 @@ export interface AppOptions {
 /** Plain factories wire repositories -> services; the worker reuses the same classes without Nest. */
 export function buildAppModule(opts: AppOptions = {}) {
   @Module({
-    controllers: [JobsController, CreditsController],
+    controllers: [JobsController, CreditsController, HealthController],
     providers: [
       { provide: PrismaClient, useFactory: () => createPrisma() },
       { provide: Queue, useFactory: () => createQueue(opts.queueName) },
@@ -33,6 +36,7 @@ export function buildAppModule(opts: AppOptions = {}) {
       { provide: LedgerRepository, useFactory: (p: PrismaClient) => new LedgerRepository(p), inject: [PrismaClient] },
       { provide: IdempotencyRepository, useFactory: () => new IdempotencyRepository() },
       { provide: Pool, useFactory: () => createPgPool() },
+      { provide: Redis, useFactory: () => createCacheRedis() }, // health probe (fails fast when Redis is down)
       {
         provide: JobDispatcher,
         useFactory: (q: Queue, j: JobRepository) => new JobDispatcher(q, j),
@@ -63,9 +67,11 @@ export function buildAppModule(opts: AppOptions = {}) {
       private readonly prisma: PrismaClient,
       private readonly queue: Queue,
       private readonly pool: Pool,
+      private readonly redis: Redis,
     ) {}
     async onApplicationShutdown() {
       await Promise.allSettled([this.prisma.$disconnect(), this.queue.close(), this.pool.end()]);
+      this.redis.disconnect();
     }
   }
   return AppModule;
