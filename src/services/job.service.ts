@@ -1,14 +1,15 @@
 import { PrismaClient } from '@prisma/client';
 import { StoredResponse } from '../entities/idempotency-key.entity';
 import { JOB_COST, Job } from '../entities/job.entity';
-import { CreateJobRequest, requestHash } from '../models/create-job.model';
+import { CreateJobRequest } from '../models/create-job.model';
+import { CSV_HEADER, toCsvLine } from '../models/job-csv.model';
 import { encodeCursor, ListJobsQuery } from '../models/list-jobs.model';
 import { IdempotencyRepository } from '../repositories/idempotency.repository';
-import { ExportRow, JobExportRepository } from '../repositories/job-export.repository';
+import { JobExportRepository } from '../repositories/job-export.repository';
 import { JobRepository } from '../repositories/job.repository';
 import { LedgerRepository } from '../repositories/ledger.repository';
 import { UserRepository } from '../repositories/user.repository';
-import { runIdempotent } from './idempotency';
+import { hashRequest, runIdempotent } from './idempotency';
 
 export interface CreateJobOutcome {
   response: StoredResponse;
@@ -17,13 +18,6 @@ export interface CreateJobOutcome {
 }
 
 const CSV_CHUNK_ROWS = 500;
-const CSV_HEADER = 'id,type,status,cost,attempts,error_code,result,created_at,completed_at\n';
-
-const csvField = (v: unknown) => {
-  if (v === null || v === undefined) return '';
-  const s = v instanceof Date ? v.toISOString() : String(v);
-  return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-};
 
 export class JobService {
   constructor(
@@ -42,7 +36,7 @@ export class JobService {
   async create(userId: string, key: string, req: CreateJobRequest, requestId?: string): Promise<CreateJobOutcome> {
     return this.prisma.$transaction(
       (tx) =>
-        runIdempotent(tx, this.idempotency, userId, key, requestHash(req), async () => {
+        runIdempotent(tx, this.idempotency, userId, key, hashRequest([req.type, req.input]), async () => {
           const cost = JOB_COST[req.type];
           if (!(await this.users.tryReserve(tx, userId, cost))) {
             return { response: { status: 402, body: { error: 'insufficient_credits' } } };
@@ -104,8 +98,3 @@ export class JobService {
     if (lines.length) yield lines.join('\n') + '\n';
   }
 }
-
-const toCsvLine = (r: ExportRow) =>
-  [r.id, r.type, r.status, r.cost, r.attempts, r.error_code, r.result, r.created_at, r.completed_at]
-    .map(csvField)
-    .join(',');
