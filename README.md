@@ -37,9 +37,9 @@ Export: server-side cursor pulled by backpressure; flat memory at `--limit-rate 
 
 ---
 **Global limit / cancellation / cost (20 calls, 5–15 pods, streaming):**
-- Global semaphore in Redis: a sorted set of leases with TTL plus heartbeat, acquired atomically with Lua. Expired leases from dead pods are reclaimed. Local concurrency is capped by the semaphore, not by pod count.
+- Global limit: a dedicated hash in Redis that every pod can reach holds one entry per active slot. On startup each pod checks the hash; if there is a free slot it adds its own entry (check-and-add in one Lua script, so two pods cannot take the same slot) and starts working, and it removes the entry on shutdown. Pods can also crash without a clean shutdown, so each pod refreshes a heartbeat timestamp on its entry, and a Lua script runs at a fixed interval and removes entries whose heartbeat is too old. As pods come and go, a dead pod's entry is removed within that interval at most.
 - Cancellation: one AbortController per job, wired to the client cancel endpoint, the timeout and SIGTERM. Aborting closes the upstream stream so token billing stops, and the lease is released in `finally`.
-- Cost: reserve the worst case (input tokens + `max_tokens`), count streamed tokens, then capture the actual amount and release the rest. Hard stop at the reserved amount. Per-user rate limits and a daily budget.
-- Backpressure: when the semaphore is full, jobs stay queued (no busy retries), and autoscaling follows queue age rather than CPU.
+- Cost: a default amount is reserved from the user up front. While the response streams in, the tokens reported by the provider SDK / API response are added up chunk by chunk in the database, not in process memory, so a crashed pod loses nothing. At the end the total is compared with the reserved amount: the difference is refunded, or the missing amount is charged. What to do when the user runs out of credits mid-stream (stop the stream, or let the job finish and settle afterwards) is a business decision and open for discussion.
+- Scaling: pods are normally scaled on CPU, but these pods mostly wait on the provider, so CPU says little. Scale on the job queue instead: add or remove pods based on how many jobs are waiting. More pods do not raise the limit: it is still 20 provider calls in total.
 
 **AI usage:** Claude Code drafted the code and the README. Every behavior was checked against the case's verification flow (crash, SIGTERM, Redis outage, export memory) and by 23 automated tests against real Postgres and Redis.
