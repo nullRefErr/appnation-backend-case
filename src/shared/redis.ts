@@ -16,13 +16,19 @@ export function createCacheRedis(): Redis {
   return r;
 }
 
-/** BullMQ connection options. Workers need maxRetriesPerRequest=null (BullMQ requirement). */
+/**
+ * BullMQ connection options from REDIS_URL (redis:// or rediss://, optional user:password, /db).
+ * Workers need maxRetriesPerRequest=null (BullMQ requirement).
+ */
 export const bullConnection = (forWorker: boolean) => {
   const u = new URL(config.redisUrl);
   return {
     host: u.hostname,
     port: Number(u.port || 6379),
     db: u.pathname.length > 1 ? Number(u.pathname.slice(1)) : 0,
+    username: u.username ? decodeURIComponent(u.username) : undefined,
+    password: u.password ? decodeURIComponent(u.password) : undefined,
+    tls: u.protocol === 'rediss:' ? {} : undefined,
     maxRetriesPerRequest: forWorker ? null : 1,
     // Producers fail fast when Redis is down; the reconciler re-enqueues later.
     enableOfflineQueue: forWorker,
