@@ -5,6 +5,8 @@ import { logger } from '../src/shared/logger';
 import { createQueue, enqueue } from '../src/shared/queue';
 import { FakeAiProvider } from '../src/worker/fake-provider';
 import { createJobWorker } from '../src/worker/job-worker';
+import { reconcile } from '../src/worker/reconciler';
+import { JobDispatcher } from '../src/services/job-dispatcher';
 import { ResultCache } from '../src/worker/result-cache';
 import { TEST_RUN_ID } from './env';
 import { expectConsistent, setup } from './helpers';
@@ -140,6 +142,33 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
     const job = await terminal(id);
     expect([job.status, job.errorCode, job.attempts]).toEqual(['failed', 'provider_rejected', 1]);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-fail')).toEqual({ balance: 1, reserved: 0 });
+  });
+});
+
+describe('reconciler (DB and queue back in sync)', () => {
+  const queue = createQueue(`recon-${Date.now()}`, 10); // no worker: re-added jobs stay 'waiting'
+  afterAll(() => queue.close());
+
+  test('re-adds jobs the queue never accepted and jobs the queue lost', async () => {
+    await ctx.grant('u-recon', 2);
+    const neverEnqueued = await createJob('u-recon', 'never enqueued'); // e.g. Redis down at create
+    const lost = await createJob('u-recon', 'lost from redis');
+    await ctx.jobs.markEnqueued(lost); // the queue had it once, then lost it (e.g. Redis data loss)
+    expect(await queue.getJobState(neverEnqueued)).toBe('unknown');
+    expect(await queue.getJobState(lost)).toBe('unknown');
+
+    const deps = {
+      prisma: ctx.prisma,
+      jobs: ctx.jobs,
+      queue,
+      dispatcher: new JobDispatcher(queue, ctx.jobs),
+      log: logger,
+    };
+    await reconcile(deps, 0, 0);
+
+    expect(await queue.getJobState(neverEnqueued)).toBe('waiting');
+    expect(await queue.getJobState(lost)).toBe('waiting');
+    expect((await jobRow(neverEnqueued)).enqueuedAt).not.toBeNull();
   });
 });
 

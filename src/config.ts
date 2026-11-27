@@ -90,6 +90,8 @@ export const config = {
   /** Grace period before the reconciler enqueues a job whose enqueue was never confirmed. */
   reconcileAfterMs: int('RECONCILE_AFTER_MS', 30_000),
   reconcileIntervalMs: int('RECONCILE_INTERVAL_MS', 15_000),
+  /** An enqueued, still-open job untouched this long is checked against the queue (lost job). */
+  lostJobAfterMs: int('LOST_JOB_AFTER_MS', 600_000),
   idempotencySweepIntervalMs: int('IDEMPOTENCY_SWEEP_INTERVAL_MS', 600_000),
   shutdownTimeoutMs: int('SHUTDOWN_TIMEOUT_MS', 25_000),
   lockDurationMs: int('LOCK_DURATION_MS', 15_000),
