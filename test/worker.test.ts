@@ -23,7 +23,7 @@ class CountingProvider implements AiProvider {
 test('(c) 20 jobs with the same input processed concurrently => provider called once, 20 completed, 20 captures', async () => {
   const ctx = await setup();
   try {
-    await ctx.credits.grant('user-c', 60);
+    await ctx.grant('user-c', 60);
     const ids: string[] = [];
     for (let i = 0; i < 20; i++) {
       // Different raw spacing/case, same normalized input.
@@ -59,7 +59,7 @@ test('(c) 20 jobs with the same input processed concurrently => provider called 
 test('a job that keeps getting recovered (poison job) is failed after max runs and refunded', async () => {
   const ctx = await setup();
   try {
-    await ctx.credits.grant('user-p', 3);
+    await ctx.grant('user-p', 3);
     const { createdJobId } = await ctx.jobService.create('user-p', 'k', { type: 'summary', input: 'poison' });
     // Simulate 6 earlier runs that all died mid-job.
     await ctx.prisma.job.update({ where: { id: createdJobId! }, data: { attempts: 6, status: 'processing' } });
@@ -103,7 +103,7 @@ test('expired idempotency keys are swept in batches; live keys are kept', async 
 test('20 jobs with the same input that fails permanently => provider called once (negative cache), all refunded', async () => {
   const ctx = await setup();
   try {
-    await ctx.credits.grant('user-f', 20);
+    await ctx.grant('user-f', 20);
     const ids: string[] = [];
     for (let i = 0; i < 20; i++) {
       ids.push(

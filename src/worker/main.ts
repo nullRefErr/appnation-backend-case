@@ -18,7 +18,8 @@ import { ResultCache } from './result-cache';
 
 const prisma = createPrisma();
 const jobs = new JobRepository(prisma);
-const credits = new CreditService(prisma, new UserRepository(prisma), jobs, new LedgerRepository(prisma));
+const idempotency = new IdempotencyRepository();
+const credits = new CreditService(prisma, new UserRepository(prisma), jobs, new LedgerRepository(prisma), idempotency);
 const cacheRedis = createCacheRedis();
 const cacheSubscriber = createCacheRedis(); // pub/sub needs its own connection
 const queue = createQueue();
@@ -58,7 +59,6 @@ async function reconcile() {
 }
 const reconcileTimer = setInterval(reconcile, config.reconcileIntervalMs);
 
-const idempotency = new IdempotencyRepository();
 const sweep = () =>
   runExclusive(prisma, LOCKS.idempotencySweep, () => sweepExpiredIdempotencyKeys(prisma, idempotency, logger)).catch(
     (err) => logger.warn({ jobId: null, err: (err as Error).message }, 'idempotency sweep failed'),

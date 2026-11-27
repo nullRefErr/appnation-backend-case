@@ -14,7 +14,7 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
   });
 
   test('(a) 10 concurrent requests, same Idempotency-Key + body => one job, one reserve, correct balance', async () => {
-    await ctx.credits.grant('user-a', 10);
+    await ctx.grant('user-a', 10);
     const body = { type: 'summary', input: 'merhaba' };
 
     const res = await Promise.all(Array.from({ length: 10 }, () => postJob(api.url, 'user-a', 'same-key', body)));
@@ -39,7 +39,7 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
   });
 
   test('(b) balance 5, 5 concurrent requests costing 3 => at most 1 success, balance never negative', async () => {
-    await ctx.credits.grant('user-b', 5);
+    await ctx.grant('user-b', 5);
 
     const res = await Promise.all(
       Array.from({ length: 5 }, (_, i) =>

@@ -17,32 +17,30 @@ export class CreditService {
     private readonly users: UserRepository,
     private readonly jobs: JobRepository,
     private readonly ledger: LedgerRepository,
-    private readonly idempotency = new IdempotencyRepository(),
+    private readonly idempotency: IdempotencyRepository,
   ) {}
 
   /**
-   * Adds credits. With an idempotency key (the HTTP endpoint always passes one), a retried request
-   * returns the first response instead of granting twice. Keys live in their own namespace
-   * ("grant:") so they never clash with job-creation keys of the same user.
+   * Adds credits. A retried request with the same idempotency key returns the first response
+   * instead of granting twice. Keys live in their own namespace ("grant:") so they never clash
+   * with job-creation keys of the same user.
    */
-  async grant(userId: string, amount: number, idempotencyKey?: string): Promise<StoredResponse> {
-    return this.prisma.$transaction(async (tx) => {
-      const work = async () => {
-        const balance = await this.users.grant(tx, userId, amount);
-        await this.ledger.insert(tx, { userId, jobId: null, type: 'grant', amount });
-        return { response: { status: 201, body: { userId, balance } } };
-      };
-      if (!idempotencyKey) return (await work()).response;
-      const out = await runIdempotent(
+  async grant(userId: string, amount: number, idempotencyKey: string): Promise<StoredResponse> {
+    const out = await this.prisma.$transaction((tx) =>
+      runIdempotent(
         tx,
         this.idempotency,
         userId,
         `grant:${idempotencyKey}`,
         hashRequest(['grant', amount]),
-        work,
-      );
-      return out.response;
-    });
+        async () => {
+          const balance = await this.users.grant(tx, userId, amount);
+          await this.ledger.insert(tx, { userId, jobId: null, type: 'grant', amount });
+          return { response: { status: 201, body: { userId, balance } } };
+        },
+      ),
+    );
+    return out.response;
   }
 
   /** Job succeeded: finalize the reservation. Returns false if the job was already settled. */

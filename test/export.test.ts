@@ -5,7 +5,7 @@ describe('CSV export over a server-side cursor', () => {
 
   beforeAll(async () => {
     ctx = await setup();
-    await ctx.credits.grant('user-e', 1);
+    await ctx.grant('user-e', 1);
     await ctx.prisma.$executeRaw`
       INSERT INTO jobs (user_id, type, input, status, cost, result, created_at, completed_at)
       SELECT 'user-e', 'summary', 'x', 'completed', 3, 'Özet, "tırnak"', now() - make_interval(secs => g), now()
