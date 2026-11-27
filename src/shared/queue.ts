@@ -7,13 +7,9 @@ export interface QueuePayload {
   jobId: string;
 }
 
-export function createQueue(
-  name = config.queueName,
-  url = config.redisUrl,
-  backoffBaseMs = config.backoffBaseMs,
-): Queue<QueuePayload> {
+export function createQueue(name = config.queueName, backoffBaseMs = config.backoffBaseMs): Queue<QueuePayload> {
   const q = new Queue<QueuePayload>(name, {
-    connection: bullConnection(url, false),
+    connection: bullConnection(false),
     defaultJobOptions: {
       attempts: config.maxAttempts,
       backoff: { type: 'exponential', delay: backoffBaseMs },

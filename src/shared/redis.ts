@@ -6,8 +6,8 @@ import { logger } from './logger';
  * Cache connection: fails fast instead of queueing commands while Redis is down,
  * so callers can degrade to "no cache" rather than hang.
  */
-export function createCacheRedis(url = config.redisUrl): Redis {
-  const r = new Redis(url, {
+export function createCacheRedis(): Redis {
+  const r = new Redis(config.redisUrl, {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 0,
     commandTimeout: 1000,
@@ -17,8 +17,8 @@ export function createCacheRedis(url = config.redisUrl): Redis {
 }
 
 /** BullMQ connection options. Workers need maxRetriesPerRequest=null (BullMQ requirement). */
-export const bullConnection = (url = config.redisUrl, forWorker = false) => {
-  const u = new URL(url);
+export const bullConnection = (forWorker: boolean) => {
+  const u = new URL(config.redisUrl);
   return {
     host: u.hostname,
     port: Number(u.port || 6379),

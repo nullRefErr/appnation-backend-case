@@ -11,18 +11,19 @@ import { CreditService } from '../src/services/credit.service';
 import { JobService } from '../src/services/job.service';
 import { createPgPool } from '../src/shared/pg';
 import { createPrisma } from '../src/shared/prisma';
-import { TEST_DB, TEST_REDIS, TEST_RUN_ID } from './env';
+import { config } from '../src/config';
+import { TEST_RUN_ID } from './env';
 
 export async function setup() {
-  const prisma = createPrisma(TEST_DB);
+  const prisma = createPrisma();
   await prisma.$executeRawUnsafe('TRUNCATE ledger_entries, jobs, idempotency_keys, users');
   // Per-run key prefix instead of FLUSHDB: never touches another run's keys.
-  const redis = new Redis(TEST_REDIS, { keyPrefix: `${TEST_RUN_ID}:${Date.now()}:` });
-  const subscriber = new Redis(TEST_REDIS);
+  const redis = new Redis(config.redisUrl, { keyPrefix: `${TEST_RUN_ID}:${Date.now()}:` });
+  const subscriber = new Redis(config.redisUrl);
   const jobs = new JobRepository(prisma);
   const users = new UserRepository(prisma);
   const ledger = new LedgerRepository(prisma);
-  const pool = createPgPool(TEST_DB, 2);
+  const pool = createPgPool(2);
   const idempotency = new IdempotencyRepository();
   const credits = new CreditService(prisma, users, jobs, ledger, idempotency);
   return {
@@ -48,7 +49,7 @@ export async function setup() {
 }
 
 export async function startApi() {
-  const app = await createApp({ databaseUrl: TEST_DB, redisUrl: TEST_REDIS, queueName: `test-${Date.now()}` });
+  const app = await createApp({ queueName: `test-${Date.now()}` });
   await app.listen(0, '127.0.0.1');
   const url = await app.getUrl();
   return { app, url: url.replace('[::1]', '127.0.0.1') };

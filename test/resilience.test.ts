@@ -6,7 +6,7 @@ import { createQueue, enqueue } from '../src/shared/queue';
 import { FakeAiProvider } from '../src/worker/fake-provider';
 import { createJobWorker } from '../src/worker/job-worker';
 import { ResultCache } from '../src/worker/result-cache';
-import { TEST_DB, TEST_REDIS, TEST_RUN_ID } from './env';
+import { TEST_RUN_ID } from './env';
 import { expectConsistent, setup } from './helpers';
 
 /**
@@ -53,7 +53,7 @@ afterAll(async () => {
 describe('worker retry and timeout (in-process BullMQ worker)', () => {
   const queueName = `res-${Date.now()}`;
   // 10 ms backoff base instead of 1 s, 100 ms provider timeout instead of 10 s.
-  const queue = createQueue(queueName, TEST_REDIS, 10);
+  const queue = createQueue(queueName, 10);
   let worker: ReturnType<typeof createJobWorker>;
 
   beforeAll(async () => {
@@ -65,7 +65,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
       log: logger,
       timeoutMs: 100,
     };
-    worker = createJobWorker(deps, queue, ctx.jobs, { queueName, redisUrl: TEST_REDIS });
+    worker = createJobWorker(deps, queue, ctx.jobs, { queueName });
   });
   afterAll(async () => {
     await worker.close();
@@ -96,7 +96,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
 
   test('queue gives up on a job (infra error on every attempt) => job handed back to the reconciler', async () => {
     const dropQueueName = `${queueName}-drop`;
-    const dropQueue = createQueue(dropQueueName, TEST_REDIS, 10);
+    const dropQueue = createQueue(dropQueueName, 10);
     // Settlement fails every time (e.g. DB unavailable): not a provider error, so the queue retries
     // and finally drops the job while it is still open in the DB.
     const brokenCredits = Object.assign(Object.create(ctx.credits), {
@@ -111,7 +111,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
       provider: new FakeAiProvider({ normalMs: 5, slowMs: 50 }),
       log: logger,
     };
-    const dropWorker = createJobWorker(deps, dropQueue, ctx.jobs, { queueName: dropQueueName, redisUrl: TEST_REDIS });
+    const dropWorker = createJobWorker(deps, dropQueue, ctx.jobs, { queueName: dropQueueName });
     try {
       await ctx.grant('u-drop', 1);
       const id = await createJob('u-drop', 'dropped job test');
@@ -148,7 +148,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
   const queues: ReturnType<typeof createQueue>[] = [];
   const newQueue = () => {
     const name = `proc-${Date.now()}-${queues.length}`;
-    queues.push(createQueue(name, TEST_REDIS, 10));
+    queues.push(createQueue(name, 10));
     return { name, queue: queues[queues.length - 1] };
   };
 
@@ -156,8 +156,6 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     const child = spawn(process.execPath, ['dist/src/worker/main.js'], {
       env: {
         ...process.env,
-        DATABASE_URL: TEST_DB,
-        REDIS_URL: TEST_REDIS,
         QUEUE_NAME: queueName,
         LOG_LEVEL: 'silent',
         FAKE_SLOW_MS: '1500', // a "slow" job runs long enough to be interrupted

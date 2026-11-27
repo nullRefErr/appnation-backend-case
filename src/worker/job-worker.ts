@@ -8,7 +8,6 @@ import { RunnerDeps, runJob } from './job-runner';
 
 export interface JobWorkerOptions {
   queueName?: string;
-  redisUrl?: string;
   concurrency?: number;
   /** Crash recovery speed: a dead worker's job lock expires after this long. */
   lockDurationMs?: number;
@@ -31,7 +30,7 @@ export function createJobWorker(
     opts.queueName ?? config.queueName,
     (bj) => runJob(deps, bj.data.jobId, bj.attemptsMade + 1, bj.opts.attempts ?? config.maxAttempts),
     {
-      connection: bullConnection(opts.redisUrl ?? config.redisUrl, true),
+      connection: bullConnection(true),
       concurrency: opts.concurrency ?? config.workerConcurrency,
       // Crash recovery: the job lock expires lockDuration after the worker dies; the stalled check
       // (here or in any other worker) then moves the job back to "wait".

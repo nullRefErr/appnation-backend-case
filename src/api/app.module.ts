@@ -1,6 +1,7 @@
 import { Module, OnApplicationShutdown } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { Queue } from 'bullmq';
+import { Pool } from 'pg';
 import { IdempotencyRepository } from '../repositories/idempotency.repository';
 import { JobExportRepository } from '../repositories/job-export.repository';
 import { JobRepository } from '../repositories/job.repository';
@@ -9,7 +10,6 @@ import { UserRepository } from '../repositories/user.repository';
 import { CreditService } from '../services/credit.service';
 import { JobDispatcher } from '../services/job-dispatcher';
 import { JobService } from '../services/job.service';
-import { Pool } from 'pg';
 import { createPgPool } from '../shared/pg';
 import { createPrisma } from '../shared/prisma';
 import { createQueue } from '../shared/queue';
@@ -17,8 +17,7 @@ import { CreditsController } from './credits.controller';
 import { JobsController } from './jobs.controller';
 
 export interface AppOptions {
-  databaseUrl?: string;
-  redisUrl?: string;
+  /** Tests use their own queue per run. Connections always come from config. */
   queueName?: string;
 }
 
@@ -27,13 +26,13 @@ export function buildAppModule(opts: AppOptions = {}) {
   @Module({
     controllers: [JobsController, CreditsController],
     providers: [
-      { provide: PrismaClient, useFactory: () => createPrisma(opts.databaseUrl) },
-      { provide: Queue, useFactory: () => createQueue(opts.queueName, opts.redisUrl) },
+      { provide: PrismaClient, useFactory: () => createPrisma() },
+      { provide: Queue, useFactory: () => createQueue(opts.queueName) },
       { provide: JobRepository, useFactory: (p: PrismaClient) => new JobRepository(p), inject: [PrismaClient] },
       { provide: UserRepository, useFactory: (p: PrismaClient) => new UserRepository(p), inject: [PrismaClient] },
       { provide: LedgerRepository, useFactory: (p: PrismaClient) => new LedgerRepository(p), inject: [PrismaClient] },
       { provide: IdempotencyRepository, useFactory: () => new IdempotencyRepository() },
-      { provide: Pool, useFactory: () => createPgPool(opts.databaseUrl) },
+      { provide: Pool, useFactory: () => createPgPool() },
       {
         provide: JobDispatcher,
         useFactory: (q: Queue, j: JobRepository) => new JobDispatcher(q, j),
