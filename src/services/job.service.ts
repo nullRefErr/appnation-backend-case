@@ -17,7 +17,8 @@ export interface CreateJobOutcome {
   createdJobId?: string;
 }
 
-const CSV_CHUNK_ROWS = 500;
+/** Rows per DB batch and per HTTP chunk. Results can be up to ~20k chars, so keep it small. */
+const CSV_CHUNK_ROWS = 100;
 
 export class JobService {
   constructor(
@@ -74,17 +75,26 @@ export class JobService {
    * from Postgres only when the HTTP response (via stream backpressure) asks for more data, so
    * memory stays O(chunk), not O(rows). When the client disconnects, this generator is closed,
    * which closes the cursor and ends the query (see JobExportRepository).
+   *
+   * The first step opens the connection and reads the first batch *before* the header is yielded,
+   * so "cannot start" (pool busy, DB down) surfaces before any byte is sent.
    */
   async *exportCsv(userId: string): AsyncGenerator<string> {
-    yield CSV_HEADER;
-    let lines: string[] = [];
-    for await (const r of this.exporter.streamByUser(userId, CSV_CHUNK_ROWS)) {
-      lines.push(toCsvLine(r));
-      if (lines.length === CSV_CHUNK_ROWS) {
-        yield lines.join('\n') + '\n';
-        lines = [];
+    const rows = this.exporter.streamByUser(userId, CSV_CHUNK_ROWS);
+    let next = await rows.next();
+    try {
+      yield CSV_HEADER;
+      let lines: string[] = [];
+      for (; !next.done; next = await rows.next()) {
+        lines.push(toCsvLine(next.value));
+        if (lines.length === CSV_CHUNK_ROWS) {
+          yield lines.join('\n') + '\n';
+          lines = [];
+        }
       }
+      if (lines.length) yield lines.join('\n') + '\n';
+    } finally {
+      await rows.return(undefined); // closes the cursor if we stopped early
     }
-    if (lines.length) yield lines.join('\n') + '\n';
   }
 }

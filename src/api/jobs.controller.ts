@@ -10,6 +10,8 @@ import { JobDispatcher } from '../services/job-dispatcher';
 import { JobService } from '../services/job.service';
 import { IdempotencyKey, UserId } from './headers.decorator';
 
+const EXPORT_IDLE_TIMEOUT_MS = 60_000;
+
 @Controller('v1/jobs')
 export class JobsController {
   constructor(
@@ -40,23 +42,31 @@ export class JobsController {
   // Declared before ':id' so it is not captured by the param route.
   @Get('export.csv')
   async export(@UserId() userId: string, @Req() req: Request, @Res() res: Response) {
+    const started = Date.now();
+    const csv = this.jobs.exportCsv(userId);
+    let header: string;
+    try {
+      // Opens the DB cursor; fails here (before any byte is sent) if the export cannot start.
+      header = (await csv.next()).value as string;
+    } catch (err) {
+      req.log.warn({ err: (err as Error).message }, 'export could not start');
+      res.status(503).json({ error: 'export_unavailable' });
+      return;
+    }
     res.setHeader('content-type', 'text/csv; charset=utf-8');
     res.setHeader('content-disposition', 'attachment; filename="jobs.csv"');
-    const started = Date.now();
+    // A client that stops reading entirely would hold the DB connection and snapshot forever.
+    // Slow readers are fine (any progress resets the timer); a fully stalled socket is cut.
+    res.setTimeout(EXPORT_IDLE_TIMEOUT_MS, () => res.destroy());
+    // highWaterMark 1: buffer at most one batch ahead of the socket => backpressure-driven fetching.
+    const source = Readable.from(csv, { highWaterMark: 1 });
+    source.unshift(header);
     try {
-      // highWaterMark 1: buffer at most one batch ahead of the socket => backpressure-driven fetching.
-      await pipeline(Readable.from(this.jobs.exportCsv(userId), { highWaterMark: 1 }), res);
+      await pipeline(source, res);
       req.log.info({ ms: Date.now() - started }, 'export finished');
     } catch (err) {
-      const msg = (err as Error).message;
-      if (!res.headersSent) {
-        // Failed before the first byte (e.g. all export connections busy, DB down).
-        req.log.warn({ err: msg }, 'export could not start');
-        res.status(503).json({ error: 'export_unavailable' });
-        return;
-      }
-      // Client disconnect => pipeline destroys the source => generator closed => cursor closed.
-      req.log.warn({ ms: Date.now() - started, err: msg }, 'export aborted');
+      // Client disconnect / idle timeout => pipeline destroys the source => generator closed => cursor closed.
+      req.log.warn({ ms: Date.now() - started, err: (err as Error).message }, 'export aborted');
     }
   }
 
