@@ -49,7 +49,7 @@ export async function setup() {
 }
 
 export async function startApi() {
-  const app = await createApp({ queueName: `test-${Date.now()}` });
+  const app = await createApp({ queueName: `test-${TEST_RUN_ID}-${Date.now()}` });
   await app.listen(0, '127.0.0.1');
   const url = await app.getUrl();
   return { app, url: url.replace('[::1]', '127.0.0.1') };

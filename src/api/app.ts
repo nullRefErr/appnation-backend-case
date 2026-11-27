@@ -28,6 +28,7 @@ export async function createApp(opts: AppOptions = {}) {
       },
       customAttributeKeys: { reqId: 'requestId' },
       quietReqLogger: true, // req.log is bound to { requestId } only
+      autoLogging: { ignore: (req) => req.url?.startsWith('/health') ?? false }, // probes every few seconds
       serializers: { req: (r) => ({ method: r.method, url: r.url }), res: (r) => ({ statusCode: r.statusCode }) },
     }),
   );

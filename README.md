@@ -9,16 +9,17 @@ docker compose exec api node dist/scripts/seed.js # 500k jobs
 scripts/verify.sh                                 # case flow, ledger audit
 npm ci && npm test                                # fresh test DB per run
 ```
-Optional env files: `.env` (`npm start`), `.env.dev` (`npm start dev`), `.env.test` (tests); defaults in `.env.example`.
-Time spent: ~6h. 20 tests. `/internal` is unauthenticated (auth out of scope).
+Optional env files: `.env`, `.env.dev` (`npm start dev`), `.env.test`; defaults in `.env.example`.
+Time spent: ~6h. 22 tests. `/internal` is unauthenticated (out of scope).
+Probes: `/health/live`, `/health/ready` (API :3000, worker :3001).
 
 ## Guarantees
 - **At-least-once.** Provider may rerun if a worker dies between call and commit.
 - **Idempotency/credits:** one transaction: `INSERT key ON CONFLICT DO NOTHING` (duplicates wait, then replay), `UPDATE users SET balance=balance-cost, reserved=reserved+cost WHERE balance>=cost`, job, reserve entry, stored response. Credit grants are idempotent too.
 - **Settlement:** guarded `UPDATE jobs … WHERE status IN (queued,processing)` + ledger entry in one transaction: at most one capture/release.
-- **Crash/outage:** the BullMQ lock (15s) expires and the stalled check re-queues the job; DB errors park jobs instead of spending attempts; a reconciler (advisory lock) re-enqueues jobs the queue never accepted or lost. Jobs run >6 times fail and refund.
+- **Crash/outage:** the BullMQ lock (15s) expires and the stalled check re-queues the job; DB errors park jobs; a reconciler re-enqueues jobs the queue never accepted or lost. No DB at startup: exit. Jobs run >6 times fail and refund.
 - **Redis down:** API returns 202 within 2s (DB is source of truth); jobs enqueued after recovery.
-- **Provider:** semaphore caps calls at 4 per process; cache single-flight via heartbeat lock + pub/sub.
+- **Provider:** semaphore caps calls at 4 per process; single-flight cache (heartbeat lock, pub/sub).
 
 ## Constraints, indexes
 CHECKs: `balance>=0`, `reserved>=0`, `amount>0`, `input<=20000`, status/payload. Partial unique indexes: one `reserve`, one `capture|release` per job. `(user_id,created_at DESC,id DESC)` (+status) for pagination.

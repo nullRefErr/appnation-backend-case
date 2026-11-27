@@ -51,6 +51,8 @@ export const config = {
   serviceName: str('SERVICE_NAME', 'app'),
   logLevel: str('LOG_LEVEL', 'info'),
   port: int('PORT', 3000),
+  /** Worker's probe server (/health/live, /health/ready). 0 = any free port (tests). */
+  workerHealthPort: int('WORKER_HEALTH_PORT', 3001),
 
   databaseUrl: str('DATABASE_URL', 'postgresql://app:app@localhost:15432/jobs'),
   redisUrl: str('REDIS_URL', 'redis://localhost:16379'),
