@@ -14,10 +14,14 @@ export class Semaphore {
     try {
       return await fn();
     } finally {
-      const next = this.waiters.shift();
-      if (next)
-        next(); // slot passes to the waiter, `active` stays the same
-      else this.active--;
+      this.release();
     }
+  }
+
+  /** Hands the slot to the next waiter (`active` unchanged) or frees it. */
+  private release() {
+    const next = this.waiters.shift();
+    if (next) next();
+    else this.active--;
   }
 }

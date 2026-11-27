@@ -37,6 +37,19 @@ interface Channel {
   wakers: Set<() => void>;
 }
 
+/** Redis keys of one cache entry: value, cached error, single-flight lock, pub/sub channel. */
+interface EntryKeys {
+  value: string;
+  error: string;
+  lock: string;
+  done: string;
+}
+
+const entryKeys = (type: JobType, input: string): EntryKeys => {
+  const value = `result:${type}:${createHash('sha256').update(normalizeInput(input)).digest('hex')}`;
+  return { value, error: `${value}:err`, lock: `${value}:lock`, done: `${value}:done` };
+};
+
 /**
  * Result cache with cross-process single-flight, built on Redis:
  *  - hit            => return the cached value
@@ -56,8 +69,8 @@ export class ResultCache {
    * @param subscriber dedicated connection in subscriber mode (Redis requires a separate one)
    */
   constructor(
-    private readonly redis: Redis | null,
-    private readonly subscriber: Redis | null,
+    private readonly redis: Redis,
+    private readonly subscriber: Redis,
     opts: Partial<ResultCacheOptions> = {},
   ) {
     this.opts = {
@@ -68,18 +81,12 @@ export class ResultCache {
       recheckMs: 1000,
       ...opts,
     };
-    subscriber?.on('message', (channel: string) => this.channels.get(channel)?.wakers.forEach((wake) => wake()));
-  }
-
-  static key(type: JobType, input: string) {
-    return `result:${type}:${createHash('sha256').update(normalizeInput(input)).digest('hex')}`;
+    subscriber.on('message', (channel: string) => this.channels.get(channel)?.wakers.forEach((wake) => wake()));
   }
 
   async getOrCompute(type: JobType, input: string, compute: () => Promise<string>, log: Logger): Promise<CacheResult> {
     const { redis, subscriber } = this;
-    if (!redis || !subscriber) return { value: await compute(), source: 'provider' };
-    const key = ResultCache.key(type, input);
-    const k = { value: key, error: `${key}:err`, lock: `${key}:lock`, done: `${key}:done` };
+    const k = entryKeys(type, input);
     const deadline = Date.now() + this.opts.maxWaitMs;
 
     for (;;) {
@@ -117,7 +124,7 @@ export class ResultCache {
   /** Leader: call the provider once, store the outcome, then wake the followers. */
   private async lead(
     redis: Redis,
-    k: { value: string; error: string; lock: string; done: string },
+    k: EntryKeys,
     token: string,
     compute: () => Promise<string>,
     log: Logger,
@@ -153,12 +160,7 @@ export class ResultCache {
    * Follower: subscribe first, then re-check (so a PUBLISH between our first read and the
    * subscription is not lost), then sleep until notified or `maxWaitMs` passes.
    */
-  private async waitForLeader(
-    redis: Redis,
-    subscriber: Redis,
-    k: { value: string; error: string; lock: string; done: string },
-    maxWaitMs: number,
-  ): Promise<void> {
+  private async waitForLeader(redis: Redis, subscriber: Redis, k: EntryKeys, maxWaitMs: number): Promise<void> {
     let ch = this.channels.get(k.done);
     if (!ch) {
       ch = { ready: subscriber.subscribe(k.done), wakers: new Set() };
