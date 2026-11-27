@@ -12,13 +12,11 @@ export class FakeAiProvider implements AiProvider {
   private inFlight = 0;
   private maxInFlight = 0;
   private readonly flakyCalls = new Map<string, number>();
-  calls = 0;
 
   constructor(private readonly delays = { normalMs: config.fakeNormalMs, slowMs: config.fakeSlowMs }) {}
 
   async generate(type: JobType, input: string, signal: AbortSignal, log: Logger): Promise<string> {
     const n = normalizeInput(input);
-    this.calls++;
     this.inFlight++;
     this.maxInFlight = Math.max(this.maxInFlight, this.inFlight);
     log.info({ providerInFlight: this.inFlight, providerMaxInFlight: this.maxInFlight }, 'provider call started');

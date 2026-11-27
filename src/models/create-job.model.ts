@@ -7,11 +7,6 @@ export interface CreateJobRequest {
   input: string;
 }
 
-export interface CreateJobResponse {
-  jobId: string;
-  status: 'queued';
-}
-
 export function parseCreateJobRequest(body: unknown): CreateJobRequest {
   const b = body as Record<string, unknown> | null;
   if (!b || typeof b !== 'object') throw new ApiError(400, 'invalid_body');

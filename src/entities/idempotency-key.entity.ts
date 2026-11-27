@@ -4,9 +4,7 @@ export interface StoredResponse {
 }
 
 export interface IdempotencyRecord {
-  userId: string;
-  key: string;
   requestHash: string;
+  /** null only while the claiming transaction is still running (never visible to others). */
   response: StoredResponse | null;
-  expiresAt: Date;
 }

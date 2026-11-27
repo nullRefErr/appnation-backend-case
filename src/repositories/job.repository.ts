@@ -27,10 +27,6 @@ export class JobRepository {
     return (await this.db.job.findFirst({ where: { id, userId } })) as Job | null;
   }
 
-  async findById(id: string): Promise<Job | null> {
-    return (await this.db.job.findUnique({ where: { id } })) as Job | null;
-  }
-
   /**
    * Keyset pagination, newest first. Row-value comparison (created_at, id) < (...) lets Postgres
    * seek directly into jobs_user_created_idx / jobs_user_status_created_idx.
