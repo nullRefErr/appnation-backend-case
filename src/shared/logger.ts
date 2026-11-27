@@ -7,7 +7,7 @@ import { config } from '../config';
  */
 export const logger = pino({
   level: config.logLevel,
-  base: { service: process.env.SERVICE_NAME ?? 'app' },
+  base: { service: config.serviceName },
   redact: { paths: ['input', 'result', '*.input', '*.result', 'req.body', 'res.body'], censor: '[redacted]' },
 });
 

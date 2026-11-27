@@ -4,6 +4,7 @@
   "private": true,
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.build.json",
+    "start": "node dist/src/api/main.js",
     "start:api": "node dist/src/api/main.js",
     "start:worker": "node dist/src/worker/main.js",
     "migrate": "prisma migrate deploy",
