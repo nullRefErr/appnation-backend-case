@@ -23,7 +23,7 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
     expect(res.map((r) => r.status)).toEqual(Array(10).fill(202));
     expect(new Set(bodies.map((b) => b.jobId)).size).toBe(1);
     expect(await ctx.prisma.job.count({ where: { userId: 'user-a' } })).toBe(1);
-    expect(await ctx.ledger.count({ userId: 'user-a', type: 'reserve' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-a', type: 'reserve' } })).toBe(1);
     const job = await ctx.prisma.job.findFirstOrThrow({ where: { userId: 'user-a' } });
     // The queue accepted it => the reconciler will not touch it.
     expect(job.enqueuedAt).not.toBeNull();
@@ -52,7 +52,7 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
     const rejected = await Promise.all(res.filter((r) => r.status === 402).map((r) => r.json()));
     expect(rejected.every((b) => b.error === 'insufficient_credits')).toBe(true);
     expect(await ctx.prisma.job.count({ where: { userId: 'user-b' } })).toBe(1);
-    expect(await ctx.ledger.count({ userId: 'user-b', type: 'reserve' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-b', type: 'reserve' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'user-b')).toEqual({ balance: 2, reserved: 3 });
   });
 
@@ -69,7 +69,7 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
 
     expect(res.map((r) => r.status)).toEqual(Array(5).fill(201));
     expect(bodies).toEqual(Array(5).fill({ userId: 'user-g', balance: 50 }));
-    expect(await ctx.ledger.count({ userId: 'user-g', type: 'grant' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-g', type: 'grant' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'user-g')).toEqual({ balance: 50, reserved: 0 });
     expect((await grant(70)).status).toBe(422); // same key, different amount
     // Without a key the grant is refused (a retry could not be detected).

@@ -79,7 +79,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
 
     const job = await terminal(id);
     expect([job.status, job.attempts]).toEqual(['completed', 3]);
-    expect(await ctx.ledger.count({ jobId: id, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'capture' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-flaky')).toEqual({ balance: 0, reserved: 0 });
   });
 
@@ -90,7 +90,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
 
     const job = await terminal(id);
     expect([job.status, job.errorCode, job.attempts]).toEqual(['failed', 'provider_timeout', 3]);
-    expect(await ctx.ledger.count({ jobId: id, type: 'release' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'release' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-hang')).toEqual({ balance: 1, reserved: 0 });
   });
 
@@ -197,7 +197,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     expect(code).toBe(0);
     expect((await jobRow(running)).status).toBe('completed'); // finished, not abandoned
     expect((await jobRow(late)).status).toBe('queued'); // not picked up while stopping
-    expect(await ctx.ledger.count({ jobId: running, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: running, type: 'capture' } })).toBe(1);
   });
 
   test('SIGKILL mid-job: another worker recovers it, captured exactly once', async () => {
@@ -216,7 +216,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     const job = await terminal(id, 10_000);
     expect(job.status).toBe('completed');
     expect(job.attempts).toBe(2); // picked up by both workers
-    expect(await ctx.ledger.count({ jobId: id, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'capture' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-kill')).toEqual({ balance: 0, reserved: 0 });
 
     second.kill('SIGTERM');

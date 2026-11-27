@@ -45,11 +45,11 @@ test('(c) 20 jobs with the same input processed concurrently => provider called 
     expect(provider.calls).toBe(1);
     expect(outcomes).toEqual(Array(20).fill('completed'));
     expect(await ctx.prisma.job.count({ where: { userId: 'user-c', status: 'completed' } })).toBe(20);
-    expect(await ctx.ledger.count({ userId: 'user-c', type: 'capture' })).toBe(20);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-c', type: 'capture' } })).toBe(20);
 
     // Re-running a finished job (duplicate delivery / second worker) must not settle twice.
     expect(await runJob(deps, ids[0], 1, 3)).toBe('skipped');
-    expect(await ctx.ledger.count({ userId: 'user-c', type: 'capture' })).toBe(20);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-c', type: 'capture' } })).toBe(20);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'user-c')).toEqual({ balance: 0, reserved: 0 });
   } finally {
     await ctx.close();
@@ -78,7 +78,7 @@ test('a job that keeps getting recovered (poison job) is failed after max runs a
     expect(provider.calls).toBe(0);
     const job = await ctx.prisma.job.findUniqueOrThrow({ where: { id: createdJobId! } });
     expect([job.status, job.errorCode]).toEqual(['failed', 'max_attempts_exceeded']);
-    expect(await ctx.ledger.count({ jobId: createdJobId!, type: 'release' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: createdJobId!, type: 'release' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'user-p')).toEqual({ balance: 3, reserved: 0 });
   } finally {
     await ctx.close();
@@ -129,7 +129,7 @@ test('20 jobs with the same input that fails permanently => provider called once
 
     expect(calls).toBe(1);
     expect(outcomes).toEqual(Array(20).fill('failed'));
-    expect(await ctx.ledger.count({ userId: 'user-f', type: 'release' })).toBe(20);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { userId: 'user-f', type: 'release' } })).toBe(20);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'user-f')).toEqual({ balance: 20, reserved: 0 });
   } finally {
     await ctx.close();

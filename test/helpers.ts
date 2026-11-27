@@ -67,6 +67,6 @@ export async function expectConsistent(prisma: PrismaClient, ledger: LedgerRepos
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   expect(u.balance).toBeGreaterThanOrEqual(0);
   expect(u.reserved).toBeGreaterThanOrEqual(0);
-  expect(await ledger.derived(userId)).toEqual({ balance: u.balance, reserved: u.reserved });
+  expect(await ledger.findDrift(userId)).toEqual([]);
   return { balance: u.balance, reserved: u.reserved };
 }
