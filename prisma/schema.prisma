@@ -1,0 +1,101 @@
+// Schema is applied via hand-reviewed SQL migrations (prisma/migrations) with `prisma migrate deploy`.
+// CHECK constraints and partial indexes live only in the migration SQL (Prisma cannot express them).
+generator client {
+  provider = "prisma-client-js"
+  binaryTargets = ["native", "debian-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum JobType {
+  summary
+  translate
+
+  @@map("job_type")
+}
+
+enum JobStatus {
+  queued
+  processing
+  completed
+  failed
+
+  @@map("job_status")
+}
+
+enum LedgerType {
+  grant
+  reserve
+  capture
+  release
+
+  @@map("ledger_type")
+}
+
+model User {
+  id        String   @id
+  /** Available credits. */
+  balance   Int      @default(0)
+  /** Credits held by unsettled jobs. */
+  reserved  Int      @default(0)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  jobs   Job[]
+  ledger LedgerEntry[]
+
+  @@map("users")
+}
+
+model Job {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  userId      String    @map("user_id")
+  type        JobType
+  input       String
+  status      JobStatus @default(queued)
+  cost        Int
+  attempts    Int       @default(0)
+  result      String?
+  errorCode   String?   @map("error_code")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime  @default(now()) @map("updated_at") @db.Timestamptz(3)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(3)
+  enqueuedAt  DateTime? @map("enqueued_at") @db.Timestamptz(3)
+  requestId   String?   @map("request_id")
+
+  user   User          @relation(fields: [userId], references: [id])
+  ledger LedgerEntry[]
+
+  @@map("jobs")
+}
+
+model LedgerEntry {
+  id        BigInt     @id @default(autoincrement())
+  userId    String     @map("user_id")
+  jobId     String?    @map("job_id") @db.Uuid
+  type      LedgerType
+  amount    Int
+  createdAt DateTime   @default(now()) @map("created_at") @db.Timestamptz(3)
+
+  user User @relation(fields: [userId], references: [id])
+  job  Job? @relation(fields: [jobId], references: [id])
+
+  @@index([jobId], map: "ledger_job_idx")
+  @@map("ledger_entries")
+}
+
+model IdempotencyKey {
+  userId         String   @map("user_id")
+  key            String
+  requestHash    String   @map("request_hash")
+  responseStatus Int?     @map("response_status")
+  responseBody   Json?    @map("response_body")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  expiresAt      DateTime @map("expires_at") @db.Timestamptz(3)
+
+  @@id([userId, key])
+  @@index([expiresAt], map: "idempotency_keys_expires_idx")
+  @@map("idempotency_keys")
+}
