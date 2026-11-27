@@ -41,11 +41,11 @@ const str = (name: string, def?: string): string => {
   return def ?? '';
 };
 
-const int = (name: string, def: number): number => {
+const int = (name: string, def: number, min = 0): number => {
   const raw = process.env[name];
   if (raw === undefined || raw === '') return def;
   const v = Number(raw);
-  if (!Number.isInteger(v) || v < 0) throw new Error(`${name} must be a non-negative integer, got "${raw}"`);
+  if (!Number.isInteger(v) || v < min) throw new Error(`${name} must be an integer >= ${min}, got "${raw}"`);
   return v;
 };
 
@@ -61,19 +61,19 @@ export const config = {
   queueName: str('QUEUE_NAME', 'ai-jobs'),
 
   /** Max concurrent provider calls per worker process (semaphore around the provider call). */
-  providerConcurrency: int('PROVIDER_CONCURRENCY', 4),
+  providerConcurrency: int('PROVIDER_CONCURRENCY', 4, 1),
   /**
    * Jobs a worker process handles at once (BullMQ concurrency). Higher than providerConcurrency so
    * cache hits / followers waiting on the cache are not stuck behind slow provider calls.
    * Bounds memory: BullMQ never fetches more than this many jobs.
    */
-  workerConcurrency: int('WORKER_CONCURRENCY', 10),
-  maxAttempts: int('MAX_ATTEMPTS', 3),
+  workerConcurrency: int('WORKER_CONCURRENCY', 10, 1),
+  maxAttempts: int('MAX_ATTEMPTS', 3, 1),
   /**
    * Hard cap on how many times a job may be picked up (jobs.attempts), across crashes and
    * re-enqueues. Guards against a "poison" job that kills the worker every time it runs.
    */
-  maxJobRuns: int('MAX_JOB_RUNS', 6),
+  maxJobRuns: int('MAX_JOB_RUNS', 6, 1),
   backoffBaseMs: int('BACKOFF_BASE_MS', 1000),
   /**
    * Infrastructure errors (DB/Redis unavailable) do not use up provider attempts and never make
@@ -100,7 +100,7 @@ export const config = {
   fakeNormalMs: int('FAKE_NORMAL_MS', 500),
   fakeSlowMs: int('FAKE_SLOW_MS', 5000),
   /** Max concurrent CSV exports per API process (each holds one DB connection while streaming). */
-  exportMaxConcurrency: int('EXPORT_MAX_CONCURRENCY', 5),
+  exportMaxConcurrency: int('EXPORT_MAX_CONCURRENCY', 5, 1),
 };
 
 if (missing.length) {
