@@ -1,10 +1,11 @@
-import { Queue, Worker } from 'bullmq';
+import { DelayedError, Queue, Worker } from 'bullmq';
 import { config } from '../config';
 import { JobRepository } from '../repositories/job.repository';
 import { logger } from '../shared/logger';
 import { QueuePayload } from '../shared/queue';
 import { bullConnection } from '../shared/redis';
 import { RunnerDeps, runJob } from './job-runner';
+import { ProviderError } from './provider';
 
 export interface JobWorkerOptions {
   queueName?: string;
@@ -12,6 +13,7 @@ export interface JobWorkerOptions {
   /** Crash recovery speed: a dead worker's job lock expires after this long. */
   lockDurationMs?: number;
   stalledIntervalMs?: number;
+  infraRetryDelayMs?: number;
 }
 
 /**
@@ -28,7 +30,24 @@ export function createJobWorker(
 ): Worker<QueuePayload> {
   const worker = new Worker<QueuePayload>(
     opts.queueName ?? config.queueName,
-    (bj) => runJob(deps, bj.data.jobId, bj.attemptsMade + 1, bj.opts.attempts ?? config.maxAttempts),
+    async (bj, token) => {
+      try {
+        return await runJob(deps, bj.data.jobId, bj.attemptsMade + 1, bj.opts.attempts ?? config.maxAttempts);
+      } catch (err) {
+        // Provider errors use the queue's attempts + exponential backoff.
+        if (err instanceof ProviderError) throw err;
+        // Infrastructure error (e.g. DB down): counting it as an attempt would burn the provider
+        // budget and, after 3 tries, make the queue drop a job that is still open in the DB.
+        // Park it instead (attemptsMade unchanged) and retry until the dependency is back.
+        // A job that keeps failing this way while the DB works is stopped by maxJobRuns.
+        logger.warn(
+          { jobId: bj.data.jobId, err: (err as Error).message },
+          'infrastructure error, job parked for retry',
+        );
+        await bj.moveToDelayed(Date.now() + (opts.infraRetryDelayMs ?? config.infraRetryDelayMs), token);
+        throw new DelayedError();
+      }
+    },
     {
       connection: bullConnection(true),
       concurrency: opts.concurrency ?? config.workerConcurrency,
@@ -46,9 +65,9 @@ export function createJobWorker(
     logger.warn({ jobId, attempt: bj.attemptsMade, err: err.message }, 'queue attempt failed');
     try {
       // Retrying => the job is 'delayed'. Final failure => removed (removeOnFail) => 'unknown'.
-      // Provider errors never reach here as a final failure (the runner settles them), so a final
-      // failure means an infra error or too many stalls while the job is still open in the DB:
-      // hand it back to the reconciler instead of leaving it stuck.
+      // Provider errors never reach here as a final failure (the runner settles them) and infra
+      // errors are parked, so a final failure means too many stalls while the job is still open
+      // in the DB: hand it back to the reconciler instead of leaving it stuck.
       if ((await queue.getJobState(bj.id!)) === 'unknown') {
         await jobs.clearEnqueued(jobId);
         logger.warn({ jobId }, 'queue dropped job; reconciler will re-enqueue it');

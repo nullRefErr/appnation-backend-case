@@ -80,4 +80,20 @@ describe('job creation under concurrency (real Postgres + Redis)', () => {
     });
     expect(noKey.status).toBe(400);
   });
+
+  test('input the database cannot store (NUL, lone surrogate) => 400, no job', async () => {
+    await ctx.grant('user-n', 10);
+    for (const [key, raw] of [
+      ['nul', '{"type":"translate","input":"a\\u0000b"}'],
+      ['surrogate', '{"type":"translate","input":"a\\ud800b"}'],
+    ]) {
+      const res = await fetch(`${api.url}/v1/jobs`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-user-id': 'user-n', 'idempotency-key': key },
+        body: raw,
+      });
+      expect([res.status, await res.json()]).toEqual([400, { error: 'invalid_input' }]);
+    }
+    expect(await ctx.prisma.job.count({ where: { userId: 'user-n' } })).toBe(0);
+  });
 });

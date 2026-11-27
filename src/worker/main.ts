@@ -15,6 +15,7 @@ import { createCacheRedis } from '../shared/redis';
 import { FakeAiProvider } from './fake-provider';
 import { sweepExpiredIdempotencyKeys } from './idempotency-sweeper';
 import { createJobWorker } from './job-worker';
+import { reconcile } from './reconciler';
 import { ResultCache } from './result-cache';
 
 const prisma = createPrisma();
@@ -36,25 +37,11 @@ const deps = {
 const worker = createJobWorker(deps, queue, jobs);
 const dispatcher = new JobDispatcher(queue, jobs);
 
-/**
- * Safety net for jobs the queue does not know about (enqueue failed during a Redis outage, the API
- * died between commit and enqueue, or the queue dropped the job). Only enqueued_at IS NULL rows are
- * scanned, so jobs that are merely waiting in a long queue are never re-added.
- */
-async function reconcile() {
-  try {
-    // Every worker runs the timer, but only one at a time does the scan (advisory lock).
-    await runExclusive(prisma, LOCKS.reconciler, async () => {
-      const ids = await jobs.findUnenqueued(new Date(Date.now() - config.reconcileAfterMs), 500);
-      for (const id of ids) {
-        if (await dispatcher.dispatch(id)) logger.info({ jobId: id }, 'reconciler enqueued job');
-      }
-    });
-  } catch (err) {
-    logger.warn({ jobId: null, err: (err as Error).message }, 'reconcile failed');
-  }
-}
-const reconcileTimer = setInterval(reconcile, config.reconcileIntervalMs);
+const reconcileOnce = () =>
+  reconcile({ prisma, jobs, queue, dispatcher, log: logger }).catch((err) =>
+    logger.warn({ jobId: null, err: (err as Error).message }, 'reconcile failed'),
+  );
+const reconcileTimer = setInterval(reconcileOnce, config.reconcileIntervalMs);
 
 const sweep = () =>
   runExclusive(prisma, LOCKS.idempotencySweep, () => sweepExpiredIdempotencyKeys(prisma, idempotency, logger)).catch(

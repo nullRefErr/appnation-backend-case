@@ -103,4 +103,13 @@ export class JobRepository {
       ORDER BY created_at LIMIT ${limit}`;
     return rows.map((r) => r.id);
   }
+
+  /** Open jobs handed to the queue but untouched since `olderThan`. Uses jobs_stale_idx. */
+  async findStaleEnqueued(olderThan: Date, limit: number): Promise<string[]> {
+    const rows = await this.db.$queryRaw<{ id: string }[]>`
+      SELECT id::text AS id FROM jobs
+      WHERE enqueued_at IS NOT NULL AND status IN ('queued', 'processing') AND updated_at < ${olderThan}
+      ORDER BY updated_at LIMIT ${limit}`;
+    return rows.map((r) => r.id);
+  }
 }

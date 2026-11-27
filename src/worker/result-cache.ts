@@ -23,8 +23,6 @@ export interface ResultCacheOptions {
    * the provider call runs (heartbeat), so a crashed leader's lock frees up within lockTtlMs.
    */
   lockTtlMs: number;
-  /** A follower gives up waiting and calls the provider itself after this long. */
-  maxWaitMs: number;
   /**
    * Safety net while waiting for the leader: re-check Redis this often even without a
    * notification (covers a leader that died without publishing, or a missed message).
@@ -77,7 +75,6 @@ export class ResultCache {
       ttlSeconds: config.cacheTtlSeconds,
       errorTtlSeconds: config.errorCacheTtlSeconds,
       lockTtlMs: config.cacheLockTtlMs,
-      maxWaitMs: config.providerTimeoutMs + 5000,
       recheckMs: 1000,
       ...opts,
     };
@@ -87,7 +84,6 @@ export class ResultCache {
   async getOrCompute(type: JobType, input: string, compute: () => Promise<string>, log: Logger): Promise<CacheResult> {
     const { redis, subscriber } = this;
     const k = entryKeys(type, input);
-    const deadline = Date.now() + this.opts.maxWaitMs;
 
     for (;;) {
       const token = randomUUID();
@@ -108,12 +104,12 @@ export class ResultCache {
 
       if (acquired) return this.lead(redis, k, token, compute, log);
 
-      if (Date.now() > deadline) {
-        log.warn('cache lock wait exceeded, calling provider directly');
-        return { value: await compute(), source: 'provider' };
-      }
+      // No deadline: the lock exists only while a live leader keeps renewing it (heartbeat), even
+      // if that leader is still queued for a provider slot. A dead leader's lock expires within
+      // lockTtlMs and a follower takes over. (A deadline here used to make every follower call
+      // the provider itself whenever the provider slots were saturated.)
       try {
-        await this.waitForLeader(redis, subscriber, k, Math.min(this.opts.recheckMs, deadline - Date.now()));
+        await this.waitForLeader(redis, subscriber, k, this.opts.recheckMs);
       } catch (err) {
         log.warn({ err: (err as Error).message }, 'cache unavailable while waiting, continuing without cache');
         return { value: await compute(), source: 'provider' };
@@ -158,7 +154,7 @@ export class ResultCache {
 
   /**
    * Follower: subscribe first, then re-check (so a PUBLISH between our first read and the
-   * subscription is not lost), then sleep until notified or `maxWaitMs` passes.
+   * subscription is not lost), then sleep until notified or `maxWaitMs` passes (re-check).
    */
   private async waitForLeader(redis: Redis, subscriber: Redis, k: EntryKeys, maxWaitMs: number): Promise<void> {
     let ch = this.channels.get(k.done);

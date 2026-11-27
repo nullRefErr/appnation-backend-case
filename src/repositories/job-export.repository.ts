@@ -41,11 +41,29 @@ export class JobExportRepository {
       failed = err as Error;
       throw err;
     } finally {
-      if (!stream.destroyed) stream.destroy();
-      // Wait until the cursor is really closed before reusing the connection.
-      if (!stream.closed) await new Promise((resolve) => stream.once('close', resolve));
-      // On error, discard the connection instead of returning a possibly broken one to the pool.
-      client.release(failed);
+      if (failed) {
+        // Broken connection: closing the cursor would wait for a reply that never comes.
+        // Discard the connection right away instead.
+        client.release(failed);
+      } else {
+        if (!stream.destroyed) stream.destroy();
+        // Early stop: wait until the cursor is really closed before reusing the connection,
+        // but never forever; a connection that does not close cleanly is discarded.
+        const closed = stream.closed || (await waitForClose(stream, CURSOR_CLOSE_TIMEOUT_MS));
+        client.release(closed ? undefined : new Error('cursor close timed out'));
+      }
     }
   }
+}
+
+const CURSOR_CLOSE_TIMEOUT_MS = 5000;
+
+function waitForClose(stream: NodeJS.EventEmitter, timeoutMs: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(false), timeoutMs);
+    stream.once('close', () => {
+      clearTimeout(timer);
+      resolve(true);
+    });
+  });
 }
