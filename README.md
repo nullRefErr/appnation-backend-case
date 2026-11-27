@@ -10,7 +10,7 @@ scripts/verify.sh                                 # case flow, ledger audit
 npm ci && npm test                                # fresh test DB per run
 ```
 Optional env files: `.env`, `.env.dev` (`npm start dev`), `.env.test`; defaults in `.env.example`.
-Time spent: ~6h. 22 tests. `/internal` is unauthenticated (out of scope).
+Time spent: ~6h. 23 tests. `/internal` is unauthenticated (out of scope).
 Probes: `/health/live`, `/health/ready` (API :3000, worker :3001).
 
 ## Guarantees
@@ -42,4 +42,4 @@ Export: server-side cursor pulled by backpressure; flat memory at `--limit-rate 
 - Cost: reserve the worst case (input tokens + `max_tokens`), count streamed tokens, then capture the actual amount and release the rest. Hard stop at the reserved amount. Per-user rate limits and a daily budget.
 - Backpressure: when the semaphore is full, jobs stay queued (no busy retries), and autoscaling follows queue age rather than CPU.
 
-**AI usage:** Claude Code drafted the code and the README. Every behavior was checked against the case's verification flow (crash, SIGTERM, Redis outage, export memory) and by 18 automated tests against real Postgres and Redis.
+**AI usage:** Claude Code drafted the code and the README. Every behavior was checked against the case's verification flow (crash, SIGTERM, Redis outage, export memory) and by 23 automated tests against real Postgres and Redis.
