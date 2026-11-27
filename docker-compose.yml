@@ -1,0 +1,61 @@
+x-app: &app
+  image: ai-jobs:local
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+    migrate: { condition: service_completed_successfully }
+
+services:
+  postgres:
+    image: postgres:17.6
+    environment: { POSTGRES_USER: app, POSTGRES_PASSWORD: app, POSTGRES_DB: jobs }
+    ports: ["15432:5432"]
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U app -d jobs"]
+      interval: 2s
+      retries: 30
+
+  redis:
+    image: redis:7.4
+    # noeviction is required by BullMQ; AOF so queued jobs survive a Redis restart.
+    command: ["redis-server", "--maxmemory-policy", "noeviction", "--appendonly", "yes"]
+    ports: ["16379:6379"]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      retries: 30
+
+  migrate:
+    build: .
+    image: ai-jobs:local
+    command: ["node_modules/.bin/prisma", "migrate", "deploy"]
+    environment:
+      DATABASE_URL: postgresql://app:app@postgres:5432/jobs
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  api:
+    <<: *app
+    command: ["node", "dist/src/api/main.js"]
+    environment:
+      DATABASE_URL: postgresql://app:app@postgres:5432/jobs?connection_limit=20
+      REDIS_URL: redis://redis:6379
+      SERVICE_NAME: api
+    ports: ["8080:3000"]
+
+  worker:
+    <<: *app
+    command: ["node", "dist/src/worker/main.js"]
+    environment:
+      DATABASE_URL: postgresql://app:app@postgres:5432/jobs?connection_limit=10
+      REDIS_URL: redis://redis:6379
+      SERVICE_NAME: worker
+      PROVIDER_CONCURRENCY: "4"
+    stop_grace_period: 30s
+
+volumes:
+  pgdata:
+  redisdata:
