@@ -36,6 +36,10 @@ const terminal = (id: string, timeoutMs?: number) =>
     return j.status === 'completed' || j.status === 'failed' ? j : null;
   }, timeoutMs);
 
+/** Resolves with [code, signal] — also if the process already exited before we started waiting. */
+const exited = (c: ChildProcess) =>
+  c.exitCode !== null || c.signalCode !== null ? Promise.resolve([c.exitCode, c.signalCode]) : once(c, 'exit');
+
 async function createJob(userId: string, input: string) {
   // Run id in the input: result-cache keys are per input, keep other test runs' cache out.
   const out = await ctx.jobService.create(userId, `key-${++n}`, {
@@ -199,8 +203,6 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     children.push(child);
     return child;
   };
-  const exited = (c: ChildProcess) =>
-    c.exitCode !== null || c.signalCode !== null ? Promise.resolve([c.exitCode, c.signalCode]) : once(c, 'exit');
 
   afterAll(async () => {
     for (const c of children) if (c.exitCode === null && c.signalCode === null) c.kill('SIGKILL');
@@ -248,5 +250,48 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
 
     second.kill('SIGTERM');
     await exited(second);
+  });
+});
+
+describe('API process graceful shutdown (real `node dist/src/api/main.js`)', () => {
+  test('SIGTERM: readiness 503, in-flight export completes, connections closed, exit 0', async () => {
+    await ctx.grant('u-shutdown', 1);
+    await ctx.prisma.$executeRaw`
+      INSERT INTO jobs (user_id, type, input, status, cost, result, created_at, completed_at)
+      SELECT 'u-shutdown', 'summary', 'x', 'completed', 3, 'Özet: x', now() - make_interval(secs => g), now()
+      FROM generate_series(1, 3000) g`;
+
+    const api = spawn(process.execPath, ['dist/src/api/main.js'], {
+      env: {
+        ...process.env,
+        PORT: '0',
+        LOG_LEVEL: 'info',
+        SHUTDOWN_DRAIN_DELAY_MS: '500',
+        QUEUE_NAME: `api-${TEST_RUN_ID}`,
+      },
+      stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    let out = '';
+    api.stdout!.on('data', (d) => (out += d));
+    const port = await waitFor(async () => Number(/"port":(\d+),"msg":"api listening"/.exec(out)?.[1]) || null);
+    const base = `http://127.0.0.1:${port}`;
+
+    // Start an export and read only its first chunk: the request is in flight when SIGTERM arrives.
+    const res = await fetch(`${base}/v1/jobs/export.csv`, { headers: { 'x-user-id': 'u-shutdown' } });
+    const reader = res.body!.getReader();
+    const decoder = new TextDecoder();
+    let csv = decoder.decode((await reader.read()).value);
+
+    api.kill('SIGTERM');
+    await waitFor(async () => out.includes('shutting down'));
+    const ready = await fetch(`${base}/health/ready`);
+    expect(ready.status).toBe(503); // load balancer stops routing here during the drain delay
+
+    for (let r = await reader.read(); !r.done; r = await reader.read()) csv += decoder.decode(r.value);
+    expect(csv.trimEnd().split('\n')).toHaveLength(3001); // header + every row: not cut off
+
+    const [code] = await exited(api);
+    expect(code).toBe(0);
+    expect(out).toContain('"graceful":true');
   });
 });
