@@ -40,7 +40,8 @@ describe('CSV export over a server-side cursor', () => {
     expect(r.rows[0].ok).toBe(1);
     const open = await ctx.prisma.$queryRaw<{ n: bigint }[]>`
       SELECT count(*) AS n FROM pg_stat_activity
-      WHERE query LIKE '%FROM jobs%WHERE user_id = $1%' AND state <> 'idle' AND pid <> pg_backend_pid()`;
+      WHERE datname = current_database() -- only this test run's database
+        AND query LIKE '%FROM jobs%WHERE user_id = $1%' AND state <> 'idle' AND pid <> pg_backend_pid()`;
     expect(Number(open[0].n)).toBe(0);
   });
 });

@@ -53,7 +53,7 @@ afterAll(async () => {
 });
 
 describe('worker retry and timeout (in-process BullMQ worker)', () => {
-  const queueName = `res-${Date.now()}`;
+  const queueName = `res-${TEST_RUN_ID}`; // unique per test run: runs never share a queue
   // 10 ms backoff base instead of 1 s, 100 ms provider timeout instead of 10 s.
   const queue = createQueue(queueName, 10);
   let worker: ReturnType<typeof createJobWorker>;
@@ -146,7 +146,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
 });
 
 describe('reconciler (DB and queue back in sync)', () => {
-  const queue = createQueue(`recon-${Date.now()}`, 10); // no worker: re-added jobs stay 'waiting'
+  const queue = createQueue(`recon-${TEST_RUN_ID}`, 10); // no worker: re-added jobs stay 'waiting'
   afterAll(() => queue.close());
 
   test('re-adds jobs the queue never accepted and jobs the queue lost', async () => {
@@ -176,7 +176,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
   const children: ChildProcess[] = [];
   const queues: ReturnType<typeof createQueue>[] = [];
   const newQueue = () => {
-    const name = `proc-${Date.now()}-${queues.length}`;
+    const name = `proc-${TEST_RUN_ID}-${queues.length}`;
     queues.push(createQueue(name, 10));
     return { name, queue: queues[queues.length - 1] };
   };
