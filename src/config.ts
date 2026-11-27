@@ -13,6 +13,10 @@ import { resolve } from 'node:path';
  * /app in the container):  prod -> .env   dev -> .env.dev   test -> .env.test
  * The file is optional: in containers the variables come from the orchestrator (docker compose).
  * Variables that are already set in the real environment always win over the file.
+ *
+ * Every setting has a fallback default, so the app also starts with no env file at all.
+ * The connection defaults point at the ports `docker compose up` publishes on localhost.
+ * Values that are set but invalid (e.g. PORT=abc) still fail at startup.
  */
 const APP_ENVS = ['dev', 'test', 'prod'] as const;
 type AppEnv = (typeof APP_ENVS)[number];
@@ -32,14 +36,7 @@ const appEnv = detectEnv();
 const envFile = resolve(process.cwd(), ENV_FILES[appEnv]);
 if (existsSync(envFile)) process.loadEnvFile(envFile); // never overrides variables that are already set
 
-const missing: string[] = [];
-
-const str = (name: string, def?: string): string => {
-  const v = process.env[name];
-  if (v !== undefined && v !== '') return v;
-  if (def === undefined) missing.push(name);
-  return def ?? '';
-};
+const str = (name: string, def: string): string => process.env[name] || def;
 
 const int = (name: string, def: number, min = 0): number => {
   const raw = process.env[name];
@@ -55,9 +52,8 @@ export const config = {
   logLevel: str('LOG_LEVEL', 'info'),
   port: int('PORT', 3000),
 
-  /** Required: no default, so a misconfigured environment fails at startup, not at first query. */
-  databaseUrl: str('DATABASE_URL'),
-  redisUrl: str('REDIS_URL'),
+  databaseUrl: str('DATABASE_URL', 'postgresql://app:app@localhost:15432/jobs'),
+  redisUrl: str('REDIS_URL', 'redis://localhost:16379'),
   queueName: str('QUEUE_NAME', 'ai-jobs'),
 
   /** Max concurrent provider calls per worker process (semaphore around the provider call). */
@@ -102,10 +98,3 @@ export const config = {
   /** Max concurrent CSV exports per API process (each holds one DB connection while streaming). */
   exportMaxConcurrency: int('EXPORT_MAX_CONCURRENCY', 5, 1),
 };
-
-if (missing.length) {
-  throw new Error(
-    `Missing required environment variables: ${missing.join(', ')} ` +
-      `(APP_ENV=${appEnv}; set them in ${ENV_FILES[appEnv]} or in the environment)`,
-  );
-}
