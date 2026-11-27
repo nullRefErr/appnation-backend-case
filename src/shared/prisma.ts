@@ -1,7 +1,7 @@
 import { Prisma, PrismaClient } from '@prisma/client';
 import { config } from '../config';
 
-export const createPrisma = (url = config.databaseUrl) => new PrismaClient({ datasourceUrl: url });
+export const createPrisma = () => new PrismaClient({ datasourceUrl: config.databaseUrl });
 
 /** Either the root client or an interactive-transaction client; repositories accept both. */
 export type Db = PrismaClient | Prisma.TransactionClient;
