@@ -26,7 +26,10 @@ export async function runIdempotent<T extends { response: StoredResponse }>(
   await repo.deleteIfExpired(tx, userId, key);
   if (!(await repo.tryClaim(tx, userId, key, requestHash, expiresAt))) {
     const prev = await repo.find(tx, userId, key);
-    if (!prev?.response) throw new Error('idempotency record without response'); // unreachable: written in same tx
+    // The row existed at claim time but is gone now: it had just expired and the sweeper
+    // deleted it in between. The key is free again, so claim it.
+    if (!prev) return runIdempotent(tx, repo, userId, key, requestHash, work);
+    if (!prev.response) throw new Error('idempotency record without response'); // unreachable: written in same tx
     if (prev.requestHash !== requestHash)
       return { response: { status: 422, body: { error: 'idempotency_key_reused' } } };
     return { response: prev.response };
