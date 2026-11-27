@@ -75,6 +75,11 @@ export const config = {
    */
   maxJobRuns: int('MAX_JOB_RUNS', 6),
   backoffBaseMs: int('BACKOFF_BASE_MS', 1000),
+  /**
+   * Infrastructure errors (DB/Redis unavailable) do not use up provider attempts and never make
+   * the queue drop a job: the job is parked this long and retried until the dependency is back.
+   */
+  infraRetryDelayMs: int('INFRA_RETRY_DELAY_MS', 5000),
   providerTimeoutMs: int('PROVIDER_TIMEOUT_MS', 10_000),
   cacheTtlSeconds: int('CACHE_TTL_SECONDS', 3600),
   /** Negative cache: how long a permanent provider error for an input is remembered. */

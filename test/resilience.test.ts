@@ -94,11 +94,10 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-hang')).toEqual({ balance: 1, reserved: 0 });
   });
 
-  test('queue gives up on a job (infra error on every attempt) => job handed back to the reconciler', async () => {
-    const dropQueueName = `${queueName}-drop`;
-    const dropQueue = createQueue(dropQueueName, 10);
-    // Settlement fails every time (e.g. DB unavailable): not a provider error, so the queue retries
-    // and finally drops the job while it is still open in the DB.
+  test('infra error on every run (e.g. DB down) => job parked, not dropped, provider budget kept', async () => {
+    const infraQueueName = `${queueName}-infra`;
+    const infraQueue = createQueue(infraQueueName, 10);
+    // Settlement fails every time (DB unavailable): not a provider error.
     const brokenCredits = Object.assign(Object.create(ctx.credits), {
       captureOnSuccess: async () => {
         throw new Error('db unavailable');
@@ -111,24 +110,25 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
       provider: new FakeAiProvider({ normalMs: 5, slowMs: 50 }),
       log: logger,
     };
-    const dropWorker = createJobWorker(deps, dropQueue, ctx.jobs, { queueName: dropQueueName });
+    const infraWorker = createJobWorker(deps, infraQueue, ctx.jobs, {
+      queueName: infraQueueName,
+      infraRetryDelayMs: 20,
+    });
     try {
-      await ctx.grant('u-drop', 1);
-      const id = await createJob('u-drop', 'dropped job test');
-      await enqueue(dropQueue, id);
+      await ctx.grant('u-infra', 1);
+      const id = await createJob('u-infra', 'infra error test');
+      await enqueue(infraQueue, id);
       await ctx.jobs.markEnqueued(id);
 
-      // enqueued_at back to NULL => the reconciler will pick it up again.
-      const job = await waitFor(async () => {
-        const j = await jobRow(id);
-        return j.enqueuedAt === null ? j : null;
-      });
-      expect(job.status).toBe('processing'); // still open, credits still reserved
-      expect(job.attempts).toBe(3);
-      expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-drop')).toEqual({ balance: 0, reserved: 1 });
+      // Parked and retried (more than the 3 provider attempts) until the poison-job cap (6 runs)
+      // ends it with a refund — the queue never dropped it.
+      const job = await terminal(id);
+      expect([job.status, job.errorCode]).toEqual(['failed', 'max_attempts_exceeded']);
+      expect(job.attempts).toBe(7);
+      expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-infra')).toEqual({ balance: 1, reserved: 0 });
     } finally {
-      await dropWorker.close();
-      await dropQueue.close();
+      await infraWorker.close();
+      await infraQueue.close();
     }
   });
 

@@ -65,7 +65,7 @@ export async function runJob(
     log.info({ attempt, source, settled }, settled ? 'job completed, credits captured' : 'job was already settled');
     return 'completed';
   } catch (err) {
-    if (!(err instanceof ProviderError)) throw err; // infra error (DB etc.): let the queue retry
+    if (!(err instanceof ProviderError)) throw err; // infra error (DB etc.): the worker parks and retries it
     if (err.kind === 'transient' && attempt < maxAttempts) {
       log.warn({ attempt, maxAttempts, code: err.code }, 'transient provider error, will retry');
       throw err;
