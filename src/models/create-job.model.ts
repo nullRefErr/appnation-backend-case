@@ -1,15 +1,9 @@
-import { hashRequest } from '../services/idempotency';
 import { JOB_TYPES, JobType, MAX_INPUT_LENGTH } from '../entities/job.entity';
 import { ApiError } from './errors';
 
 export interface CreateJobRequest {
   type: JobType;
   input: string;
-}
-
-export interface CreateJobResponse {
-  jobId: string;
-  status: 'queued';
 }
 
 export function parseCreateJobRequest(body: unknown): CreateJobRequest {
@@ -20,6 +14,3 @@ export function parseCreateJobRequest(body: unknown): CreateJobRequest {
   if (b.input.length > MAX_INPUT_LENGTH) throw new ApiError(400, 'input_too_long');
   return { type: b.type as JobType, input: b.input };
 }
-
-/** Fingerprint of the request body used to detect Idempotency-Key reuse with a different body. */
-export const requestHash = (r: CreateJobRequest) => hashRequest([r.type, r.input]);

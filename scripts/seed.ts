@@ -3,6 +3,7 @@
  * users.balance stays equal to the ledger-derived balance. Runs entirely in SQL (generate_series).
  * Usage: node dist/scripts/seed.js [userId] [count]
  */
+import { LEDGER_TOTALS } from '../src/repositories/ledger.repository';
 import { createPrisma } from '../src/shared/prisma';
 
 async function main() {
@@ -39,10 +40,7 @@ async function main() {
         FROM jobs WHERE user_id = ${userId}`;
       await tx.$executeRaw`
         UPDATE users u SET balance = l.balance, reserved = l.reserved
-        FROM (SELECT
-                SUM(CASE type WHEN 'grant' THEN amount WHEN 'release' THEN amount WHEN 'reserve' THEN -amount ELSE 0 END) AS balance,
-                SUM(CASE type WHEN 'reserve' THEN amount WHEN 'capture' THEN -amount WHEN 'release' THEN -amount ELSE 0 END) AS reserved
-              FROM ledger_entries WHERE user_id = ${userId}) l
+        FROM (SELECT ${LEDGER_TOTALS} FROM ledger_entries WHERE user_id = ${userId}) l
         WHERE u.id = ${userId}`;
     },
     { timeout: 600_000 },

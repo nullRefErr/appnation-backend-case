@@ -1,4 +1,4 @@
-import { Inject, Module, OnApplicationShutdown } from '@nestjs/common';
+import { Module, OnApplicationShutdown } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { Queue } from 'bullmq';
 import { IdempotencyRepository } from '../repositories/idempotency.repository';
@@ -7,6 +7,7 @@ import { JobRepository } from '../repositories/job.repository';
 import { LedgerRepository } from '../repositories/ledger.repository';
 import { UserRepository } from '../repositories/user.repository';
 import { CreditService } from '../services/credit.service';
+import { JobDispatcher } from '../services/job-dispatcher';
 import { JobService } from '../services/job.service';
 import { Pool } from 'pg';
 import { createPgPool } from '../shared/pg';
@@ -14,7 +15,6 @@ import { createPrisma } from '../shared/prisma';
 import { createQueue } from '../shared/queue';
 import { CreditsController } from './credits.controller';
 import { JobsController } from './jobs.controller';
-import { QUEUE } from './tokens';
 
 export interface AppOptions {
   databaseUrl?: string;
@@ -28,12 +28,17 @@ export function buildAppModule(opts: AppOptions = {}) {
     controllers: [JobsController, CreditsController],
     providers: [
       { provide: PrismaClient, useFactory: () => createPrisma(opts.databaseUrl) },
-      { provide: QUEUE, useFactory: () => createQueue(opts.queueName, opts.redisUrl) },
+      { provide: Queue, useFactory: () => createQueue(opts.queueName, opts.redisUrl) },
       { provide: JobRepository, useFactory: (p: PrismaClient) => new JobRepository(p), inject: [PrismaClient] },
       { provide: UserRepository, useFactory: (p: PrismaClient) => new UserRepository(p), inject: [PrismaClient] },
       { provide: LedgerRepository, useFactory: (p: PrismaClient) => new LedgerRepository(p), inject: [PrismaClient] },
       { provide: IdempotencyRepository, useFactory: () => new IdempotencyRepository() },
       { provide: Pool, useFactory: () => createPgPool(opts.databaseUrl) },
+      {
+        provide: JobDispatcher,
+        useFactory: (q: Queue, j: JobRepository) => new JobDispatcher(q, j),
+        inject: [Queue, JobRepository],
+      },
       { provide: JobExportRepository, useFactory: (pool: Pool) => new JobExportRepository(pool), inject: [Pool] },
       {
         provide: JobService,
@@ -57,7 +62,7 @@ export function buildAppModule(opts: AppOptions = {}) {
   class AppModule implements OnApplicationShutdown {
     constructor(
       private readonly prisma: PrismaClient,
-      @Inject(QUEUE) private readonly queue: Queue,
+      private readonly queue: Queue,
       private readonly pool: Pool,
     ) {}
     async onApplicationShutdown() {

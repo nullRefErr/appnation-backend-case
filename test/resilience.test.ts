@@ -73,24 +73,24 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
   });
 
   test('flaky: two transient errors, completed on the 3rd attempt, captured once', async () => {
-    await ctx.credits.grant('u-flaky', 1);
+    await ctx.grant('u-flaky', 1);
     const id = await createJob('u-flaky', 'flaky retry test');
     await enqueue(queue, id);
 
     const job = await terminal(id);
     expect([job.status, job.attempts]).toEqual(['completed', 3]);
-    expect(await ctx.ledger.count({ jobId: id, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'capture' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-flaky')).toEqual({ balance: 0, reserved: 0 });
   });
 
   test('hang: every attempt times out => failed after 3 attempts, credits refunded', async () => {
-    await ctx.credits.grant('u-hang', 1);
+    await ctx.grant('u-hang', 1);
     const id = await createJob('u-hang', 'hang timeout test');
     await enqueue(queue, id);
 
     const job = await terminal(id);
     expect([job.status, job.errorCode, job.attempts]).toEqual(['failed', 'provider_timeout', 3]);
-    expect(await ctx.ledger.count({ jobId: id, type: 'release' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'release' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-hang')).toEqual({ balance: 1, reserved: 0 });
   });
 
@@ -113,10 +113,10 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
     };
     const dropWorker = createJobWorker(deps, dropQueue, ctx.jobs, { queueName: dropQueueName, redisUrl: TEST_REDIS });
     try {
-      await ctx.credits.grant('u-drop', 1);
+      await ctx.grant('u-drop', 1);
       const id = await createJob('u-drop', 'dropped job test');
       await enqueue(dropQueue, id);
-      await ctx.jobs.markEnqueued([id]);
+      await ctx.jobs.markEnqueued(id);
 
       // enqueued_at back to NULL => the reconciler will pick it up again.
       const job = await waitFor(async () => {
@@ -133,7 +133,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
   });
 
   test('permanent error: failed immediately (1 attempt), credits refunded', async () => {
-    await ctx.credits.grant('u-fail', 1);
+    await ctx.grant('u-fail', 1);
     const id = await createJob('u-fail', 'fail permanent test');
     await enqueue(queue, id);
 
@@ -181,7 +181,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
   });
 
   test('SIGTERM: stops taking new jobs, finishes the running one, exits 0', async () => {
-    await ctx.credits.grant('u-term', 2);
+    await ctx.grant('u-term', 2);
     const { name, queue } = newQueue();
     const running = await createJob('u-term', 'slow sigterm test');
     const worker = startWorker(name);
@@ -197,11 +197,11 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     expect(code).toBe(0);
     expect((await jobRow(running)).status).toBe('completed'); // finished, not abandoned
     expect((await jobRow(late)).status).toBe('queued'); // not picked up while stopping
-    expect(await ctx.ledger.count({ jobId: running, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: running, type: 'capture' } })).toBe(1);
   });
 
   test('SIGKILL mid-job: another worker recovers it, captured exactly once', async () => {
-    await ctx.credits.grant('u-kill', 1);
+    await ctx.grant('u-kill', 1);
     const { name, queue } = newQueue();
     const id = await createJob('u-kill', 'slow sigkill test');
     const first = startWorker(name);
@@ -216,7 +216,7 @@ describe('worker process signals (real `node dist/src/worker/main.js`)', () => {
     const job = await terminal(id, 10_000);
     expect(job.status).toBe('completed');
     expect(job.attempts).toBe(2); // picked up by both workers
-    expect(await ctx.ledger.count({ jobId: id, type: 'capture' })).toBe(1);
+    expect(await ctx.prisma.ledgerEntry.count({ where: { jobId: id, type: 'capture' } })).toBe(1);
     expect(await expectConsistent(ctx.prisma, ctx.ledger, 'u-kill')).toEqual({ balance: 0, reserved: 0 });
 
     second.kill('SIGTERM');

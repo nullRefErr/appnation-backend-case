@@ -11,7 +11,6 @@ export function createCacheRedis(url = config.redisUrl): Redis {
     enableOfflineQueue: false,
     maxRetriesPerRequest: 0,
     commandTimeout: 1000,
-    lazyConnect: false,
   });
   r.on('error', (err) => logger.warn({ jobId: null, err: err.message }, 'cache redis error'));
   return r;

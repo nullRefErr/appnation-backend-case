@@ -1,5 +1,6 @@
 import { PrismaClient } from '@prisma/client';
 import Redis from 'ioredis';
+import { randomUUID } from 'node:crypto';
 import { createApp } from '../src/api/app';
 import { IdempotencyRepository } from '../src/repositories/idempotency.repository';
 import { JobExportRepository } from '../src/repositories/job-export.repository';
@@ -22,6 +23,8 @@ export async function setup() {
   const users = new UserRepository(prisma);
   const ledger = new LedgerRepository(prisma);
   const pool = createPgPool(TEST_DB, 2);
+  const idempotency = new IdempotencyRepository();
+  const credits = new CreditService(prisma, users, jobs, ledger, idempotency);
   return {
     pool,
     prisma,
@@ -37,8 +40,10 @@ export async function setup() {
     jobs,
     users,
     ledger,
-    credits: new CreditService(prisma, users, jobs, ledger),
-    jobService: new JobService(prisma, jobs, users, ledger, new IdempotencyRepository(), new JobExportRepository(pool)),
+    credits,
+    /** Grants credits with a fresh idempotency key (a new, distinct grant every call). */
+    grant: (userId: string, amount: number) => credits.grant(userId, amount, randomUUID()),
+    jobService: new JobService(prisma, jobs, users, ledger, idempotency, new JobExportRepository(pool)),
   };
 }
 
@@ -62,6 +67,6 @@ export async function expectConsistent(prisma: PrismaClient, ledger: LedgerRepos
   const u = await prisma.user.findUniqueOrThrow({ where: { id: userId } });
   expect(u.balance).toBeGreaterThanOrEqual(0);
   expect(u.reserved).toBeGreaterThanOrEqual(0);
-  expect(await ledger.derived(userId)).toEqual({ balance: u.balance, reserved: u.reserved });
+  expect(await ledger.findDrift(userId)).toEqual([]);
   return { balance: u.balance, reserved: u.reserved };
 }

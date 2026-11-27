@@ -5,11 +5,12 @@ import { JobRepository } from '../repositories/job.repository';
 import { LedgerRepository } from '../repositories/ledger.repository';
 import { UserRepository } from '../repositories/user.repository';
 import { CreditService } from '../services/credit.service';
+import { JobDispatcher } from '../services/job-dispatcher';
 import { logger } from '../shared/logger';
 import { LOCKS, runExclusive } from '../shared/exclusive';
 import { createPrisma } from '../shared/prisma';
 import { Semaphore } from '../shared/semaphore';
-import { createQueue, enqueue } from '../shared/queue';
+import { createQueue } from '../shared/queue';
 import { createCacheRedis } from '../shared/redis';
 import { FakeAiProvider } from './fake-provider';
 import { sweepExpiredIdempotencyKeys } from './idempotency-sweeper';
@@ -18,7 +19,8 @@ import { ResultCache } from './result-cache';
 
 const prisma = createPrisma();
 const jobs = new JobRepository(prisma);
-const credits = new CreditService(prisma, new UserRepository(prisma), jobs, new LedgerRepository(prisma));
+const idempotency = new IdempotencyRepository();
+const credits = new CreditService(prisma, new UserRepository(prisma), jobs, new LedgerRepository(prisma), idempotency);
 const cacheRedis = createCacheRedis();
 const cacheSubscriber = createCacheRedis(); // pub/sub needs its own connection
 const queue = createQueue();
@@ -32,6 +34,7 @@ const deps = {
 };
 
 const worker = createJobWorker(deps, queue, jobs);
+const dispatcher = new JobDispatcher(queue, jobs);
 
 /**
  * Safety net for jobs the queue does not know about (enqueue failed during a Redis outage, the API
@@ -43,14 +46,9 @@ async function reconcile() {
     // Every worker runs the timer, but only one at a time does the scan (advisory lock).
     await runExclusive(prisma, LOCKS.reconciler, async () => {
       const ids = await jobs.findUnenqueued(new Date(Date.now() - config.reconcileAfterMs), 500);
-      const added: string[] = [];
       for (const id of ids) {
-        if (await enqueue(queue, id)) {
-          added.push(id);
-          logger.info({ jobId: id }, 'reconciler enqueued job');
-        }
+        if (await dispatcher.dispatch(id)) logger.info({ jobId: id }, 'reconciler enqueued job');
       }
-      await jobs.markEnqueued(added);
     });
   } catch (err) {
     logger.warn({ jobId: null, err: (err as Error).message }, 'reconcile failed');
@@ -58,7 +56,6 @@ async function reconcile() {
 }
 const reconcileTimer = setInterval(reconcile, config.reconcileIntervalMs);
 
-const idempotency = new IdempotencyRepository();
 const sweep = () =>
   runExclusive(prisma, LOCKS.idempotencySweep, () => sweepExpiredIdempotencyKeys(prisma, idempotency, logger)).catch(
     (err) => logger.warn({ jobId: null, err: (err as Error).message }, 'idempotency sweep failed'),

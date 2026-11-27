@@ -25,10 +25,7 @@ export class IdempotencyRepository {
     const r = await tx.idempotencyKey.findUnique({ where: { userId_key: { userId, key } } });
     if (!r) return null;
     return {
-      userId: r.userId,
-      key: r.key,
       requestHash: r.requestHash,
-      expiresAt: r.expiresAt,
       response: r.responseStatus === null ? null : { status: r.responseStatus, body: r.responseBody },
     };
   }

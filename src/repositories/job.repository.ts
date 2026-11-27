@@ -27,10 +27,6 @@ export class JobRepository {
     return (await this.db.job.findFirst({ where: { id, userId } })) as Job | null;
   }
 
-  async findById(id: string): Promise<Job | null> {
-    return (await this.db.job.findUnique({ where: { id } })) as Job | null;
-  }
-
   /**
    * Keyset pagination, newest first. Row-value comparison (created_at, id) < (...) lets Postgres
    * seek directly into jobs_user_created_idx / jobs_user_status_created_idx.
@@ -80,9 +76,9 @@ export class JobRepository {
     return rows[0] ?? null;
   }
 
-  /** Records that the queue accepted these jobs, so the reconciler leaves them alone. */
-  async markEnqueued(ids: string[]): Promise<void> {
-    if (ids.length) await this.db.$executeRaw`UPDATE jobs SET enqueued_at = now() WHERE id = ANY(${ids}::uuid[])`;
+  /** Records that the queue accepted the job, so the reconciler leaves it alone. */
+  async markEnqueued(id: string): Promise<void> {
+    await this.db.$executeRaw`UPDATE jobs SET enqueued_at = now() WHERE id = ${id}::uuid`;
   }
 
   /**
