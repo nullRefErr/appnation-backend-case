@@ -10,14 +10,14 @@ scripts/verify.sh                                 # case flow, ledger audit
 npm ci && npm test                                # fresh test DB per run
 ```
 Env files: `.env` (`npm start`), `.env.dev` (`npm start dev`), `.env.test` (tests); see `.env.example`.
-Time spent: _TODO_. 18 tests incl. retry, timeout, SIGTERM, SIGKILL.
+Time spent: _TODO_. 20 tests. `/internal` is unauthenticated (auth out of scope).
 
 ## Guarantees
-- **At-least-once.** Provider may run twice if a worker dies between the call and the DB commit.
+- **At-least-once.** Provider may run twice if a worker dies between call and commit.
 - **Idempotency/credits:** one transaction: `INSERT key ON CONFLICT DO NOTHING` (duplicates wait, then replay), `UPDATE users SET balance=balance-cost, reserved=reserved+cost WHERE balance>=cost`, job, reserve entry, stored response. Credit grants are idempotent too.
 - **Settlement:** guarded `UPDATE jobs … WHERE status IN (queued,processing)` + ledger entry in one transaction: at most one capture/release.
-- **Crash:** the BullMQ lock (15s) expires and the stalled check re-queues the job; a reconciler (one worker at a time, advisory lock) enqueues jobs the queue never accepted (`enqueued_at IS NULL`). Jobs run >6 times fail and refund.
-- **Redis down:** API still returns 202 (DB is source of truth); jobs enqueued after recovery.
+- **Crash/outage:** the BullMQ lock (15s) expires and the stalled check re-queues the job; DB errors park jobs instead of spending attempts; a reconciler (advisory lock) re-enqueues jobs the queue never accepted or lost. Jobs run >6 times fail and refund.
+- **Redis down:** API returns 202 within 2s (DB is source of truth); jobs enqueued after recovery.
 - **Provider:** semaphore caps calls at 4 per process; cache single-flight via heartbeat lock + pub/sub.
 
 ## Constraints, indexes
