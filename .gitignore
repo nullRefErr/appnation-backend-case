@@ -4,3 +4,6 @@ dist
 
 # Case brief received from the company; not part of the deliverable
 *.pdf
+
+# Local AI-assistant workspace files
+.claude/
