@@ -45,6 +45,7 @@ services:
       REDIS_URL: redis://redis:6379
       SERVICE_NAME: api
     ports: ["8080:3000"]
+    stop_grace_period: 30s
     healthcheck:
       # Same endpoint a Kubernetes readinessProbe would use.
       test:
