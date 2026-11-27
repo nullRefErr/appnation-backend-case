@@ -92,6 +92,11 @@ export const config = {
   lostJobAfterMs: int('LOST_JOB_AFTER_MS', 600_000),
   idempotencySweepIntervalMs: int('IDEMPOTENCY_SWEEP_INTERVAL_MS', 600_000),
   shutdownTimeoutMs: int('SHUTDOWN_TIMEOUT_MS', 25_000),
+  /**
+   * API: after SIGTERM, keep serving with readiness = 503 for this long before closing the
+   * listener, so the load balancer / Kubernetes endpoints stop sending traffic first (~5s in k8s).
+   */
+  shutdownDrainDelayMs: int('SHUTDOWN_DRAIN_DELAY_MS', 0),
   lockDurationMs: int('LOCK_DURATION_MS', 15_000),
   stalledIntervalMs: int('STALLED_INTERVAL_MS', 10_000),
   /** Fake provider delays (tests shorten them). */

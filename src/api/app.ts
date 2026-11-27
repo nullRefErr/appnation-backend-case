@@ -40,6 +40,5 @@ export async function createApp(opts: AppOptions = {}) {
     res.status(status).json({ error: status === 413 ? 'payload_too_large' : 'invalid_json' });
   });
   app.useGlobalFilters(new ApiExceptionFilter());
-  app.enableShutdownHooks();
   return app;
 }
