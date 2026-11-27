@@ -116,7 +116,7 @@ describe('worker retry and timeout (in-process BullMQ worker)', () => {
       await ctx.grant('u-drop', 1);
       const id = await createJob('u-drop', 'dropped job test');
       await enqueue(dropQueue, id);
-      await ctx.jobs.markEnqueued([id]);
+      await ctx.jobs.markEnqueued(id);
 
       // enqueued_at back to NULL => the reconciler will pick it up again.
       const job = await waitFor(async () => {

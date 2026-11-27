@@ -76,9 +76,9 @@ export class JobRepository {
     return rows[0] ?? null;
   }
 
-  /** Records that the queue accepted these jobs, so the reconciler leaves them alone. */
-  async markEnqueued(ids: string[]): Promise<void> {
-    if (ids.length) await this.db.$executeRaw`UPDATE jobs SET enqueued_at = now() WHERE id = ANY(${ids}::uuid[])`;
+  /** Records that the queue accepted the job, so the reconciler leaves it alone. */
+  async markEnqueued(id: string): Promise<void> {
+    await this.db.$executeRaw`UPDATE jobs SET enqueued_at = now() WHERE id = ${id}::uuid`;
   }
 
   /**

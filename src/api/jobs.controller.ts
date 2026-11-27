@@ -1,5 +1,4 @@
-import { Body, Controller, Get, Headers, Inject, Param, Post, Query, Req, Res } from '@nestjs/common';
-import { Queue } from 'bullmq';
+import { Body, Controller, Get, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { Request, Response } from 'express';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -7,33 +6,30 @@ import { parseCreateJobRequest } from '../models/create-job.model';
 import { ApiError } from '../models/errors';
 import { toJobResponse } from '../models/job-response.model';
 import { isUuid, parseListJobsQuery } from '../models/list-jobs.model';
-import { enqueue, QueuePayload } from '../shared/queue';
+import { JobDispatcher } from '../services/job-dispatcher';
 import { JobService } from '../services/job.service';
-import { UserId } from './user-id.decorator';
-import { QUEUE } from './tokens';
+import { IdempotencyKey, UserId } from './headers.decorator';
 
 @Controller('v1/jobs')
 export class JobsController {
   constructor(
     private readonly jobs: JobService,
-    @Inject(QUEUE) private readonly queue: Queue<QueuePayload>,
+    private readonly dispatcher: JobDispatcher,
   ) {}
 
   @Post()
   async create(
     @UserId() userId: string,
-    @Headers('idempotency-key') key: string | undefined,
+    @IdempotencyKey() key: string,
     @Body() body: unknown,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    if (!key?.trim() || key.length > 255) throw new ApiError(400, 'missing_idempotency_key');
     const parsed = parseCreateJobRequest(body);
-    const out = await this.jobs.create(userId, key.trim(), parsed, String(req.id));
+    const out = await this.jobs.create(userId, key, parsed, String(req.id));
     if (out.createdJobId) {
       req.log.info({ jobId: out.createdJobId, type: parsed.type }, 'job created, credits reserved');
-      // After commit. If Redis is down, enqueued_at stays NULL and the reconciler enqueues it later.
-      if (await enqueue(this.queue, out.createdJobId, req.log)) await this.jobs.markEnqueued(out.createdJobId, req.log);
+      await this.dispatcher.dispatch(out.createdJobId, req.log); // after commit
     } else {
       req.log.info({ status: out.response.status }, 'job create replied without creating');
     }

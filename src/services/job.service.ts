@@ -52,16 +52,6 @@ export class JobService {
     );
   }
 
-  /**
-   * Best effort: a failure here only means the reconciler re-adds the job later, which is a no-op
-   * because the queue deduplicates by jobId. Never fails the request.
-   */
-  async markEnqueued(jobId: string, log: { warn: (o: object, m: string) => void }): Promise<void> {
-    await this.jobs
-      .markEnqueued([jobId])
-      .catch((err) => log.warn({ jobId, err: (err as Error).message }, 'markEnqueued failed'));
-  }
-
   get(userId: string, id: string): Promise<Job | null> {
     return this.jobs.findForUser(userId, id);
   }
