@@ -10,7 +10,7 @@ scripts/verify.sh                                 # case flow, ledger audit
 npm ci && npm test                                # fresh test DB per run
 ```
 Env files: `.env` (`npm start`), `.env.dev` (`npm start dev`), `.env.test` (tests); see `.env.example`.
-Time spent: _TODO_. 20 tests. `/internal` is unauthenticated (auth out of scope).
+Time spent: ~6h. 20 tests. `/internal` is unauthenticated (auth out of scope).
 
 ## Guarantees
 - **At-least-once.** Provider may run twice if a worker dies between call and commit.
