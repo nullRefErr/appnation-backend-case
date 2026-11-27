@@ -1,13 +1,65 @@
-const int = (name: string, def: number) => {
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+
+/**
+ * Application configuration — the only place that reads environment variables.
+ *
+ * Environment selection (first match wins):
+ *   1. APP_ENV=dev|test|prod
+ *   2. a bare `dev` / `test` / `prod` argument, e.g. `npm start dev`, `npm run start:worker dev`
+ *   3. prod
+ *
+ * Env file per environment, read from the working directory (the project root for npm scripts,
+ * /app in the container):  prod -> .env   dev -> .env.dev   test -> .env.test
+ * The file is optional: in containers the variables come from the orchestrator (docker compose).
+ * Variables that are already set in the real environment always win over the file.
+ */
+const APP_ENVS = ['dev', 'test', 'prod'] as const;
+type AppEnv = (typeof APP_ENVS)[number];
+
+const ENV_FILES: Record<AppEnv, string> = { prod: '.env', dev: '.env.dev', test: '.env.test' };
+
+function detectEnv(): AppEnv {
+  const fromVar = process.env.APP_ENV;
+  if (fromVar) {
+    if (!APP_ENVS.includes(fromVar as AppEnv)) throw new Error(`APP_ENV must be one of ${APP_ENVS.join(', ')}`);
+    return fromVar as AppEnv;
+  }
+  return (process.argv.slice(2).find((a) => APP_ENVS.includes(a as AppEnv)) as AppEnv | undefined) ?? 'prod';
+}
+
+const appEnv = detectEnv();
+const envFile = resolve(process.cwd(), ENV_FILES[appEnv]);
+if (existsSync(envFile)) process.loadEnvFile(envFile); // never overrides variables that are already set
+
+const missing: string[] = [];
+
+const str = (name: string, def?: string): string => {
   const v = process.env[name];
-  return v === undefined || v === '' ? def : Number.parseInt(v, 10);
+  if (v !== undefined && v !== '') return v;
+  if (def === undefined) missing.push(name);
+  return def ?? '';
+};
+
+const int = (name: string, def: number): number => {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return def;
+  const v = Number(raw);
+  if (!Number.isInteger(v) || v < 0) throw new Error(`${name} must be a non-negative integer, got "${raw}"`);
+  return v;
 };
 
 export const config = {
+  appEnv,
+  serviceName: str('SERVICE_NAME', 'app'),
+  logLevel: str('LOG_LEVEL', 'info'),
   port: int('PORT', 3000),
-  databaseUrl: process.env.DATABASE_URL ?? 'postgresql://app:app@localhost:15432/jobs',
-  redisUrl: process.env.REDIS_URL ?? 'redis://localhost:16379',
-  queueName: process.env.QUEUE_NAME ?? 'ai-jobs',
+
+  /** Required: no default, so a misconfigured environment fails at startup, not at first query. */
+  databaseUrl: str('DATABASE_URL'),
+  redisUrl: str('REDIS_URL'),
+  queueName: str('QUEUE_NAME', 'ai-jobs'),
+
   /** Max concurrent provider calls per worker process (semaphore around the provider call). */
   providerConcurrency: int('PROVIDER_CONCURRENCY', 4),
   /**
@@ -42,5 +94,11 @@ export const config = {
   fakeSlowMs: int('FAKE_SLOW_MS', 5000),
   /** Max concurrent CSV exports per API process (each holds one DB connection while streaming). */
   exportMaxConcurrency: int('EXPORT_MAX_CONCURRENCY', 5),
-  logLevel: process.env.LOG_LEVEL ?? 'info',
 };
+
+if (missing.length) {
+  throw new Error(
+    `Missing required environment variables: ${missing.join(', ')} ` +
+      `(APP_ENV=${appEnv}; set them in ${ENV_FILES[appEnv]} or in the environment)`,
+  );
+}
